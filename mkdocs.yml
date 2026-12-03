@@ -71,6 +71,7 @@ nav:
     - base.py: reference/strategies/base.md
     - example_strategies.py: reference/strategies/example_strategies.md
   - .utils:
+    - encoding.py: reference/utils/encoding.md
     - post_init_hook.py: reference/utils/post_init_hook.md
 - Contributing:
   - CI/CD Workflow: contributing/cicd_workflow.md
