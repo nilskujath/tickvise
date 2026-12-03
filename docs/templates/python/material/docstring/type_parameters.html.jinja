@@ -1,0 +1,69 @@
+{% extends "_base/docstring/type_parameters.html.jinja" %}
+
+{#- Same as the stock table style, except that an empty "Bound or Constraints" cell reads
+    "none" instead of being left blank. -#}
+
+{% import "language.html.jinja" as lang with context %}
+
+{% block table_style scoped %}
+  {#- Block for the `table` section style. -#}
+  <p>
+    <span class="doc-section-title">
+      {{ section.title or lang.t(("Class " if obj.is_class else "Init " if obj.is_init_method else "") ~  "Type Parameters:") }}
+    </span>
+  </p>
+  <table>
+    <thead>
+      <tr>
+        <th>{{ lang.t("Name") }}</th>
+        <th>{{ lang.t("Bound or Constraints") }}</th>
+        <th>{{ lang.t("Description") }}</th>
+        <th>{{ lang.t("Default") }}</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for type_parameter in section.value %}
+        <tr class="doc-section-item">
+          <td>
+            {% if config.type_parameter_headings %}
+              {% filter heading(
+                  heading_level + 1,
+                  role="typeparam",
+                  id=obj.path ~ "[" ~ type_parameter.name ~ "]",
+                  class="doc doc-heading doc-heading-type_parameter",
+                  toc_label=('<code class="doc-symbol doc-symbol-toc doc-symbol-type_parameter"></code>&nbsp;'|safe if config.show_symbol_type_toc else '') + type_parameter.name,
+                ) %}
+                <code>{{ type_parameter.name }}</code>
+              {% endfilter %}
+            {% else %}
+              <code>{{ type_parameter.name }}</code>
+            {% endif %}
+          </td>
+          <td>
+            {% if type_parameter.annotation %}
+              {% with expression = type_parameter.annotation %}
+                <code>{% include "expression.html.jinja" with context %}</code>
+              {% endwith %}
+            {% else %}
+              <em>none</em>
+            {% endif %}
+          </td>
+          <td>
+            <div class="doc-md-description">
+              {{ type_parameter.description|convert_markdown(heading_level, html_id, autoref_hook=autoref_hook) }}
+            </div>
+          </td>
+          <td>
+            {% if type_parameter.default %}
+              {% with expression = type_parameter.default %}
+                <code>{% include "expression.html.jinja" with context %}</code>
+              {% endwith %}
+            {% else %}
+              <em>{{ lang.t("required") }}</em>
+            {% endif %}
+          </td>
+        </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+{% endblock table_style %}
