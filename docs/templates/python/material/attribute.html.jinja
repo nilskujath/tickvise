@@ -25,6 +25,20 @@
   {#- Attributes defined via `NewType` get a label naming the type they are based on -#}
   {% include "newtype_attribute.html.jinja" %}
 
+  {% if config.show_source and attribute.source %}
+  {#- Shown like the source of methods (mkdocstrings-source class, styled by JS) -#}
+  <details class="mkdocstrings-source">
+    <summary>{{ lang.t("Source code in") }} <code>
+      {%- if attribute.relative_filepath.is_absolute() -%}
+        {{ attribute.relative_package_filepath }}
+      {%- else -%}
+        {{ attribute.relative_filepath }}
+      {%- endif -%}
+    </code></summary>
+    {{ attribute.source|highlight(language="python", linestart=attribute.lineno or 0, linenums=True) }}
+  </details>
+  {% endif %}
+
 {% elif "module-attribute" in attribute.labels and attribute.annotation %}
   {#- Annotated module attributes get a label showing their annotation -#}
   {% include "annotated_attribute.html.jinja" %}
