@@ -44,6 +44,9 @@ class EncodingBase[DecodedValueType, EncodedValueType](ABC):
         Parameters:
             decoded:
                 The value in its decoded form.
+
+        Returns:
+            The value in its encoded form.
         """
         ...
 
@@ -55,5 +58,8 @@ class EncodingBase[DecodedValueType, EncodedValueType](ABC):
         Parameters:
             encoded:
                 The value in its encoded form.
+
+        Returns:
+            The value in its decoded form.
         """
         ...
