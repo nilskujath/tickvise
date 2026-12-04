@@ -1,0 +1,12 @@
+{% extends "_base/attribute.html.jinja" %}
+
+{#- Same as the stock attribute template, except that the label of an annotated module
+    attribute is its annotation (e.g., "Final[int]") instead of "module-attribute". -#}
+
+{% block labels scoped %}
+  {% if config.show_labels %}
+    <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-annotation"><code>{{ attribute.annotation }}</code></small>
+    </span>
+  {% endif %}
+{% endblock labels %}
