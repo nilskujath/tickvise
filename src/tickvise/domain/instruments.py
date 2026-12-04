@@ -44,12 +44,10 @@ class InstrumentBase:
     @property
     def label(self) -> str:
         """
-        Short human-readable name of the instrument (e.g., for chart titles).
-
-        Example:
-            `"SPY"` for an equity with the ticker `SPY`.
+        Short human-readable name of the instrument (e.g., for chart titles), made up of
+        its identifying fields; by default, its ticker and exchange.
         """
-        return self.ticker
+        return f"{self.ticker} {self.exchange}"
 
 
 class Instrument:
@@ -67,7 +65,8 @@ class Instrument:
             ticker:
                 Exchange-assigned short code for the equity security.
             exchange:
-                Exchange the equity security is listed on.
+                Primary exchange the equity security is listed on (not the venue orders
+                    are routed to).
             currency:
                 Currency the equity security is denominated in.
             multiplier:
@@ -75,6 +74,15 @@ class Instrument:
                     currency.
                 Always 1, since the price is quoted per share; not a constructor
                     parameter.
+
+        Example:
+            ```python
+            Instrument.Equity(
+                ticker=Ticker("SPY"),
+                exchange=Exchange("ARCA"),
+                currency=Currency("USD"),
+            )
+            ```
         """
 
         multiplier: Multiplier = field(default=Multiplier(1), init=False, compare=False)
@@ -99,6 +107,17 @@ class Instrument:
                 How much one point of price movement of one futures contract is worth
                     in its currency.
                 Set by the contract specification (e.g., 2 for MNQ, 50 for ES).
+
+        Example:
+            ```python
+            Instrument.Future(
+                ticker=Ticker("MNQ"),
+                exchange=Exchange("CME"),
+                currency=Currency("USD"),
+                expiry=ExpirationDate(date(2024, 12, 20)),
+                multiplier=Multiplier(2),
+            )
+            ```
         """
 
         expiry: ExpirationDate
@@ -106,9 +125,8 @@ class Instrument:
         @property
         def label(self) -> str:
             """
-            Short human-readable name of the futures contract (e.g., for chart titles).
-
-            Example:
-                `"MNQ 2024-12-20"` for the MNQ contract expiring on December 20, 2024.
+            Short human-readable name of the futures contract (e.g., for chart titles),
+            made up of its identifying fields: its ticker, its exchange, and its
+            expiration date in ISO 8601 format.
             """
-            return f"{self.ticker} {self.expiry.isoformat()}"
+            return f"{super().label} {self.expiry.isoformat()}"
