@@ -21,6 +21,10 @@
   </details>
   {% endif %}
 
+{% elif attribute.value.function is defined and attribute.value.function | string == "NewType" %}
+  {#- Attributes defined via `NewType` get a label naming the type they are based on -#}
+  {% include "newtype_attribute.html.jinja" %}
+
 {% else %}
   {#- Default rendering for properties and other attributes -#}
   {% include "_base/attribute.html.jinja" %}

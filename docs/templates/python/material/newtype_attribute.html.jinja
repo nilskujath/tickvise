@@ -1,0 +1,13 @@
+{% extends "_base/attribute.html.jinja" %}
+
+{#- Same as the stock attribute template, except that the label of an attribute defined
+    via `NewType` names the type it is based on (e.g., "NewType(datetime)") instead of
+    reading "module-attribute". -#}
+
+{% block labels scoped %}
+  {% if config.show_labels %}
+    <span class="doc doc-labels">
+      <small class="doc doc-label doc-label-newtype"><code>NewType({{ attribute.value.arguments[1] }})</code></small>
+    </span>
+  {% endif %}
+{% endblock labels %}
