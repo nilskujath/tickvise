@@ -33,6 +33,8 @@ copyright: >-
 
 nav:
 - Home: index.md
+- Documentation:
+  - documentation/conventions.md
 - Reference:
   - Package Structure: reference/package_structure.md
   - .analysis:
