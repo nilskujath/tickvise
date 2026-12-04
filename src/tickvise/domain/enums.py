@@ -2,32 +2,35 @@
 Enumerations for concepts of the trading domain.
 """
 
-from enum import Enum, auto
+from enum import Enum
 
 
 class TradeSide(Enum):
     """
     Enumeration of possible trade directions.
 
-    `TradeSide` specifies the direction of change applied to the (net) signed position
-    quantity from the perspective of the trading account.
+    `TradeSide` specifies the direction of change applied to the (net)
+    [`SignedPositionSize`](types.md#tickvise.domain.types.SignedPositionSize) from the
+    perspective of the trading account.
     """
 
-    BUY = auto()
-    SELL = auto()
+    BUY = "BUY"
+    SELL = "SELL"
 
 
 class PositionSide(Enum):
     """
     Enumeration of the possible sides (long vs. short) of a position.
 
-    A `LONG` position holds a positive signed position quantity.
+    A `LONG` position has a positive
+    [`SignedPositionSize`](types.md#tickvise.domain.types.SignedPositionSize).
 
-    A `SHORT` position holds a negative signed position quantity.
+    A `SHORT` position has a negative
+    [`SignedPositionSize`](types.md#tickvise.domain.types.SignedPositionSize).
     """
 
-    LONG = auto()
-    SHORT = auto()
+    LONG = "LONG"
+    SHORT = "SHORT"
 
 
 class TimeUnit(Enum):
@@ -36,10 +39,9 @@ class TimeUnit(Enum):
     aggregation period units).
     """
 
-    SECOND = auto()
-    MINUTE = auto()
-    HOUR = auto()
-    DAY = auto()
+    SECOND = "SECOND"
+    MINUTE = "MINUTE"
+    HOUR = "HOUR"
 
 
 class OptionRight(Enum):
@@ -53,5 +55,5 @@ class OptionRight(Enum):
     and obliges the seller to buy at that price if exercised.
     """
 
-    CALL = auto()
-    PUT = auto()
+    CALL = "CALL"
+    PUT = "PUT"

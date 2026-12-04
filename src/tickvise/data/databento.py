@@ -48,7 +48,6 @@ def databento_csv_to_pkl(
         32: BarInterval(TimeUnit.SECOND),
         33: BarInterval(TimeUnit.MINUTE),
         34: BarInterval(TimeUnit.HOUR),
-        35: BarInterval(TimeUnit.DAY),
     }
     ticker_to_instrument = {i.ticker: i for i in instruments}
 

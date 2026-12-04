@@ -50,7 +50,6 @@ DAYS_PER_TIME_UNIT: dict[TimeUnit, float] = {
     TimeUnit.SECOND: 1 / 86_400,
     TimeUnit.MINUTE: 1 / 1_440,
     TimeUnit.HOUR: 1 / 24,
-    TimeUnit.DAY: 1,
 }
 """
 Length of each time unit in days, the unit of matplotlib's date axis.
@@ -681,8 +680,6 @@ def generate_price_charts(
                     tick_locator = mdates.MinuteLocator(byminute=range(0, 60, 10))
                 case TimeUnit.HOUR:
                     tick_locator = mdates.HourLocator(byhour=range(0, 24, 8))
-                case TimeUnit.DAY:
-                    tick_locator = mdates.DayLocator(interval=1)
                 case _:
                     raise ValueError(f"unsupported time unit: {bar_interval.time_unit}")
             bottom_axes.xaxis.set_major_locator(tick_locator)
