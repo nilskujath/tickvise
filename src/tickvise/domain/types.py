@@ -1,178 +1,191 @@
 """
-Type aliases and value types for concepts of the trading domain.
+Types for concepts of the trading domain.
 
-Type aliases are used instead of bare primitives to make function signatures and
-dataclass fields self-documenting.
+Concepts represented by a single value are defined via `NewType`; concepts made up of
+several values are implemented as `NamedTuple`s.
 
-Value types are implemented via named tuple structures.
+In this way mypy rejects a value of one concept (or of the other form of an encoded
+concept) where another is expected, and function signatures and dataclass fields are
+self-documenting.
 """
 
-from datetime import date
-from typing import NamedTuple
+from datetime import date, datetime
+from typing import NamedTuple, NewType
 from uuid import UUID
 
 from .enums import TimeUnit
 
-type UnixNs = int
+MonetaryAmount = NewType("MonetaryAmount", float)
 """
-Nanoseconds since UTC Unix epoch stored as an `int`.
+Monetary amount as supplied by users and external APIs (e.g., `MonetaryAmount(1.24)`).
 
-Can be converted to user-readable time by doing a timezone-aware (i.e.
-`tz=timezone.utc`) conversion via `datetime`'s `.fromtimestamp` method after first
-converting the nanoseconds to seconds (divide by `1e9`).
-"""
+The currency is not part of the value and must be known from context (e.g., the
+currency of the instrument the amount relates to).
 
-
-type ScaledPrice = int
-"""
-Price multiplied by `SCALE_FACTOR` to represent it as an `int`.
-
-Integer arithmetic is faster, deterministic, and avoids the rounding errors inherent to
-floating-point representation of decimal prices.
+Encoded as
+[`EncodedMonetaryAmount`](types.md#tickvise.domain.types.EncodedMonetaryAmount) via
+[`MONETARY_AMOUNT_ENCODING`](encodings.md#tickvise.domain.encodings.MONETARY_AMOUNT_ENCODING).
 """
 
 
-type ScaledMonetaryAmount = int
+EncodedMonetaryAmount = NewType("EncodedMonetaryAmount", int)
 """
-Monetary amount multiplied by `SCALE_FACTOR` to represent it as an `int`.
+Monetary amount in fixed-point representation, stored as an `int`.
 
 Integer arithmetic keeps sums of amounts (e.g., PnL over many roundtrips minus their
 costs) exact.
 
 The currency is not part of the value and must be known from context (e.g., the
 currency of the instrument the amount relates to).
+
+Converted to and from a
+[`MonetaryAmount`](types.md#tickvise.domain.types.MonetaryAmount) via
+[`MONETARY_AMOUNT_ENCODING`](encodings.md#tickvise.domain.encodings.MONETARY_AMOUNT_ENCODING).
 """
 
 
-type SignedPositionSize = int
+Price = NewType("Price", float)
 """
-Position size represented by a (signed) `int`.
+Price as supplied by users and external APIs (e.g., `Price(20000.25)`).
 
-Positive sign corresponds to a net long position; negative sign to a net short 
-position; zero corresponds to a flattened (no) position.
-"""
-
-
-type Quantity = int
-"""
-Unsigned quantity assigned to an order request or fill confirmation.
-
-`Quantity` is always a positive value; the direction is conveyed via the `TradeSide`
-enum.
+Encoded as [`EncodedPrice`](types.md#tickvise.domain.types.EncodedPrice) via
+[`PRICE_ENCODING`](encodings.md#tickvise.domain.encodings.PRICE_ENCODING).
 """
 
 
-type Volume = int
+EncodedPrice = NewType("EncodedPrice", int)
 """
-Number of contracts or shares traded during a bar or other aggregation period.
+Price in fixed-point representation, stored as an `int`.
+
+Integer arithmetic is deterministic and avoids the rounding errors inherent to
+floating-point representation of decimal prices.
+
+Converted to and from a [`Price`](types.md#tickvise.domain.types.Price) via
+[`PRICE_ENCODING`](encodings.md#tickvise.domain.encodings.PRICE_ENCODING).
 """
 
 
-type Multiplier = int
+Timestamp = NewType("Timestamp", datetime)
+"""
+Point in time as a timezone-aware `datetime`.
+
+Encoded as [`EncodedTimestamp`](types.md#tickvise.domain.types.EncodedTimestamp) via
+[`TIMESTAMP_ENCODING`](encodings.md#tickvise.domain.encodings.TIMESTAMP_ENCODING).
+"""
+
+
+EncodedTimestamp = NewType("EncodedTimestamp", int)
+"""
+Nanoseconds since UTC Unix epoch stored as an `int`.
+
+Converted to and from a [`Timestamp`](types.md#tickvise.domain.types.Timestamp) via
+[`TIMESTAMP_ENCODING`](encodings.md#tickvise.domain.encodings.TIMESTAMP_ENCODING).
+"""
+
+
+Multiplier = NewType("Multiplier", int)
 """
 Positive integer scaling factor (e.g., bar period multiplier, contract point
 multiplier).
 """
 
 
-type IndicatorValue = float
+Quantity = NewType("Quantity", int)
 """
-Scalar result of an indicator computation for a single bar of market data.
-"""
+Unsigned quantity assigned to an order request or fill confirmation.
 
-
-type StrikePrice = float
-"""
-Strike price of an option contract.
-
-Implementation Note:
-    Stored as `float` because strike prices are user-facing values used for instrument
-    identification.
-    They will be converted to `ScaledPrice` values internally if needed.
+`Quantity` is always a positive value; the direction is conveyed via the
+[`TradeSide`](enums.md#tickvise.domain.enums.TradeSide) enum.
 """
 
 
-type IndicatorName = str
+SignedPositionSize = NewType("SignedPositionSize", int)
 """
-Unique identifier for an indicator instance, ideally including its configuration 
-parameters.
-Used as a dictionary key for indicator registration and lookup (e.g., `"SMA(20)"`, 
-`"RSI(14)"`, `"BollingerUpper(20, 2.0)"`).
-"""
+Position size represented by a (signed) `int`.
 
-
-type DataSource = str
-"""
-Identifier for the origin of market data (e.g., information about datafeed provider 
-and exchange).
+Positive sign corresponds to a net long position; negative sign to a net short
+position; zero corresponds to a flattened (no) position.
 """
 
 
-type Ticker = str
+Volume = NewType("Volume", int)
 """
-Exchange-assigned short code for a tradable instrument (e.g., `"MNQ"`, `"AAPL"`).
-"""
-
-
-type Exchange = str
-"""
-Identifier for an exchange or trading venue (e.g., `"CME"`, `"NASDAQ"`, `"SMART"`).
+Number of contracts or shares traded during a bar or other aggregation period.
 """
 
 
-type Currency = str
-"""
-ISO 4217 currency code (e.g., `"USD"`, `"EUR"`).
-"""
-
-
-type Reason = str
-"""
-Human-readable explanation for a system action that is delivered via an event message. 
-"""
-
-
-type ExpirationDate = date
-"""
-Expiration or last trade date of a derivative contract.
-
-Example:
-    `ExpirationDate(2025, 9, 19)` for September 19, 2025.
-"""
-
-
-type OrderId = UUID
-"""
-Unique system-internal identifier for an order.
-"""
-
-
-type FillId = UUID
-"""
-Unique system-internal identifier for a fill.
-"""
-
-
-type BrokerFillId = str
+BrokerFillId = NewType("BrokerFillId", str)
 """
 Identifier of a fill assigned by the broker (e.g., the execution ID of Interactive
 Brokers), kept for reconciliation with the broker's records.
 """
 
 
-class IndicatorReading(NamedTuple):
-    """
-    A single indicator computation result paired with its scale information.
+Currency = NewType("Currency", str)
+"""
+ISO 4217 currency code (e.g., `"USD"`, `"EUR"`).
+"""
 
-    Parameters:
-        value:
-            The computed indicator value.
-        is_scaled:
-            `True` if the value is in the same scale as price data.
-    """
 
-    value: IndicatorValue
-    is_scaled: bool
+DataSource = NewType("DataSource", str)
+"""
+Identifier for the origin of market data (e.g., information about datafeed provider
+and exchange).
+"""
+
+
+Exchange = NewType("Exchange", str)
+"""
+Identifier for an exchange or trading venue (e.g., `"CME"`, `"NASDAQ"`, `"SMART"`).
+"""
+
+
+ExpirationDate = NewType("ExpirationDate", date)
+"""
+Expiration or last trade date of a derivative contract.
+
+Example:
+    `ExpirationDate(date(2025, 9, 19))` for September 19, 2025.
+"""
+
+
+FillId = NewType("FillId", UUID)
+"""
+Unique system-internal identifier for a fill.
+"""
+
+
+OrderId = NewType("OrderId", UUID)
+"""
+Unique system-internal identifier for an order.
+"""
+
+
+Ticker = NewType("Ticker", str)
+"""
+Exchange-assigned short code for a tradable instrument (e.g., `"MNQ"`, `"AAPL"`).
+"""
+
+
+IndicatorName = NewType("IndicatorName", str)
+"""
+Unique identifier for an indicator instance, ideally including its configuration
+parameters.
+Used as a dictionary key for indicator registration and lookup (e.g., `"SMA(20)"`,
+`"RSI(14)"`, `"BollingerUpper(20, 2.0)"`).
+"""
+
+
+IndicatorValue = NewType("IndicatorValue", float)
+"""
+Scalar result of an indicator computation for a single bar of market data.
+"""
+
+
+Reason = NewType("Reason", str)
+"""
+Human-readable explanation for a system action that is delivered via an event message.
+"""
 
 
 class BarInterval(NamedTuple):
@@ -188,7 +201,22 @@ class BarInterval(NamedTuple):
     """
 
     time_unit: TimeUnit
-    multiplier: Multiplier = 1
+    multiplier: Multiplier = Multiplier(1)
+
+
+class IndicatorReading(NamedTuple):
+    """
+    A single indicator computation result paired with its scale information.
+
+    Parameters:
+        value:
+            The computed indicator value.
+        is_scaled:
+            `True` if the value is in the same scale as price data.
+    """
+
+    value: IndicatorValue
+    is_scaled: bool
 
 
 class Position(NamedTuple):
@@ -219,7 +247,9 @@ class Position(NamedTuple):
 
         Strategies that require lot-level accounting (e.g., for selective partial exits
         or FIFO-based PnL attribution) can build their own lot tracking from the
-        individual `Fill` events they receive.
+        individual
+        [`Fill`](events.md#tickvise.domain.events.DomainEvents.Fill)
+        events they receive.
 
         However, lot-level state is not restored on reconnect in our system:
         While broker APIs may offer recent fill history, this history is usually
@@ -234,5 +264,5 @@ class Position(NamedTuple):
 
     # fmt: off
     size:       SignedPositionSize
-    cost_basis: ScaledPrice
+    cost_basis: EncodedPrice
     # fmt: on

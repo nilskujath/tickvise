@@ -12,17 +12,17 @@ from matplotlib.figure import Figure
 from matplotlib.ticker import MaxNLocator
 
 from ..analysis.roundtrips import BarCount, Roundtrip
-from ..domain.constants import SCALE_FACTOR
+from ..domain.encodings import MONETARY_AMOUNT_ENCODING
 from ..domain.events import EventMessageBase, InstrumentRelated, SystemEvents
 from ..domain.instruments import InstrumentBase
-from ..domain.types import UnixNs
+from ..domain.types import EncodedMonetaryAmount, EncodedTimestamp
 from .config import ChartConfig
 from .price_chart import generate_price_charts
 
 
 def _split_into_bars(
     events: Iterable[EventMessageBase],
-) -> Iterator[tuple[InstrumentBase, UnixNs | None, list[EventMessageBase]]]:
+) -> Iterator[tuple[InstrumentBase, EncodedTimestamp | None, list[EventMessageBase]]]:
     """
     Split event messages into the bars of their instruments.
 
@@ -81,8 +81,8 @@ def _events_around_roundtrips(
         ValueError:
             If the entry bar of a roundtrip is not part of the event messages.
     """
-    starting: dict[tuple[InstrumentBase, UnixNs | None], list[Roundtrip]] = defaultdict(
-        list
+    starting: dict[tuple[InstrumentBase, EncodedTimestamp | None], list[Roundtrip]] = (
+        defaultdict(list)
     )
     # Each roundtrip once, even if passed more than once (it would be collected twice)
     for roundtrip in dict.fromkeys(roundtrips):
@@ -234,9 +234,13 @@ def generate_journey_charts(
         # Draw the cumulative net and gross PnL onto the cumulative PnL panel
 
         numbers = [roundtrip.number for roundtrip in instrument_roundtrips]
-        pnls = [roundtrip.pnl / SCALE_FACTOR for roundtrip in instrument_roundtrips]
+        pnls = [
+            MONETARY_AMOUNT_ENCODING.decode(roundtrip.pnl)
+            for roundtrip in instrument_roundtrips
+        ]
         net_pnls = [
-            roundtrip.net_pnl / SCALE_FACTOR for roundtrip in instrument_roundtrips
+            MONETARY_AMOUNT_ENCODING.decode(roundtrip.net_pnl)
+            for roundtrip in instrument_roundtrips
         ]
         cumulative_net_pnls = list(accumulate(net_pnls))
 
@@ -273,8 +277,16 @@ def generate_journey_charts(
         ):
             journey_axes.bar(
                 [roundtrip.number for roundtrip in group],
-                [(roundtrip.mfe - roundtrip.mae) / SCALE_FACTOR for roundtrip in group],
-                bottom=[roundtrip.mae / SCALE_FACTOR for roundtrip in group],
+                [
+                    MONETARY_AMOUNT_ENCODING.decode(
+                        EncodedMonetaryAmount(roundtrip.mfe - roundtrip.mae)
+                    )
+                    for roundtrip in group
+                ],
+                bottom=[
+                    MONETARY_AMOUNT_ENCODING.decode(roundtrip.mae)
+                    for roundtrip in group
+                ],
                 width=[widths[roundtrip] for roundtrip in group],
                 color=color,
                 alpha=0.7,
@@ -296,8 +308,12 @@ def generate_journey_charts(
             zorder=5,
             label="PnL",
         )
-        winner_pnls = [roundtrip.pnl / SCALE_FACTOR for roundtrip in winners]
-        loser_pnls = [roundtrip.pnl / SCALE_FACTOR for roundtrip in losers]
+        winner_pnls = [
+            MONETARY_AMOUNT_ENCODING.decode(roundtrip.pnl) for roundtrip in winners
+        ]
+        loser_pnls = [
+            MONETARY_AMOUNT_ENCODING.decode(roundtrip.pnl) for roundtrip in losers
+        ]
         if winner_pnls:
             journey_axes.axhline(
                 y=mean(winner_pnls),
@@ -334,14 +350,22 @@ def generate_journey_charts(
         max_drawdown = max(
             peak - value for peak, value in zip(accumulate(equity, max), equity)
         )
-        total_costs = (
-            sum(roundtrip.costs for roundtrip in instrument_roundtrips) / SCALE_FACTOR
+        total_costs = MONETARY_AMOUNT_ENCODING.decode(
+            EncodedMonetaryAmount(
+                sum(roundtrip.costs for roundtrip in instrument_roundtrips)
+            )
         )
         win_rate = len(winners) / len(instrument_roundtrips)
         winner_bars = [roundtrip.holding_period_in_bars for roundtrip in winners]
         loser_bars = [roundtrip.holding_period_in_bars for roundtrip in losers]
-        mfes = [roundtrip.mfe / SCALE_FACTOR for roundtrip in instrument_roundtrips]
-        maes = [roundtrip.mae / SCALE_FACTOR for roundtrip in instrument_roundtrips]
+        mfes = [
+            MONETARY_AMOUNT_ENCODING.decode(roundtrip.mfe)
+            for roundtrip in instrument_roundtrips
+        ]
+        maes = [
+            MONETARY_AMOUNT_ENCODING.decode(roundtrip.mae)
+            for roundtrip in instrument_roundtrips
+        ]
 
         pnl_info = "\n".join(
             [

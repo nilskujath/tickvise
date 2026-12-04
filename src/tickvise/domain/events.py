@@ -16,9 +16,9 @@ from time           import time_ns
 from .enums import TradeSide
 from .instruments import InstrumentBase
 from .types import (
-    UnixNs,
+    EncodedTimestamp,
     Reason,
-    ScaledPrice,
+    EncodedPrice,
     Quantity,
     SignedPositionSize,
     BarInterval,
@@ -29,7 +29,7 @@ from .types import (
     OrderId,
     FillId,
     BrokerFillId,
-    ScaledMonetaryAmount,
+    EncodedMonetaryAmount,
 )
 
 
@@ -44,7 +44,9 @@ class EventMessageBase:
         timestamp: Timestamp of event creation.
     """
 
-    timestamp: UnixNs = field(default_factory=time_ns)
+    timestamp: EncodedTimestamp = field(
+        default_factory=lambda: EncodedTimestamp(time_ns())
+    )
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -122,13 +124,13 @@ class DomainEvents:
         """
 
         # fmt: off
-        period_start:   UnixNs
+        period_start:   EncodedTimestamp
         bar_interval:   BarInterval
 
-        open:           ScaledPrice
-        high:           ScaledPrice
-        low:            ScaledPrice
-        close:          ScaledPrice
+        open:           EncodedPrice
+        high:           EncodedPrice
+        low:            EncodedPrice
+        close:          EncodedPrice
         volume:         Volume
 
         data_source:    DataSource
@@ -180,8 +182,8 @@ class DomainEvents:
         trade_side:     TradeSide
         qty:            Quantity
 
-        limit_price:    ScaledPrice
-        stop_price:     ScaledPrice | None = None  # becomes stop-limit order if set
+        limit_price:    EncodedPrice
+        stop_price:     EncodedPrice | None = None  # becomes stop-limit order if set
         # fmt: on
 
     @dataclass(frozen=True, kw_only=True)
@@ -311,10 +313,9 @@ class DomainEvents:
         Event message indicating that an order has been (partially or fully) filled.
 
         Each fill carries the post-fill position state (`signed_position_size` and
-        `position_cost_basis`) as reported by the broker, which is the single source
-        of truth (SSOT) for position accounting. This eliminates the need for
-        computing position sizes and cost bases internally and avoids having to
-        track instrument-specific commissions and fees.
+        `position_cost_basis`) as determined by the broker connector from the broker's
+        execution reports. This eliminates the need for computing position sizes and
+        cost bases in strategies.
 
         The `synthetic` field is used to indicate whether the event is synthetic (if
         `True`) or not (if `False`).
@@ -328,10 +329,10 @@ class DomainEvents:
             source of truth (SSOT) for our trading system, which makes a system crash
             easier to recover from.
 
-            The `position_cost_basis` value is taken directly from the broker.
-            For strategies relying on commissions and fees being integrated into the
-            cost basis of the position, the broker should be configured to include
-            commissions and fees in the reported cost basis.
+            The `position_cost_basis` of a fill is the weighted average fill price of
+            the position, without costs, which are reported separately in cost reports.
+            A synthetic fill carries the cost basis as the broker reports it, which may
+            include costs (as the average cost reported by Interactive Brokers does).
 
             An order that fills at multiple price levels produces multiple `Fill`
             events, one per partial execution.
@@ -367,8 +368,8 @@ class DomainEvents:
             signed_position_size:
                 Net position size after this fill, as reported by the broker.
             position_cost_basis:
-                Average entry price of the position after this fill, as reported
-                by the broker. `None` if the position is flat.
+                Weighted average fill price of the position after this fill, without
+                costs. `None` if the position is flat.
         """
 
         # fmt: off
@@ -377,12 +378,12 @@ class DomainEvents:
         trade_side:             TradeSide
         filled_qty:             Quantity
         remaining_qty:          Quantity
-        fill_price:             ScaledPrice
+        fill_price:             EncodedPrice
 
         synthetic:              bool = False
 
         signed_position_size:   SignedPositionSize
-        position_cost_basis:    ScaledPrice | None = None
+        position_cost_basis:    EncodedPrice | None = None
         # fmt: on
 
     @dataclass(frozen=True, kw_only=True)
@@ -419,7 +420,7 @@ class DomainEvents:
 
         # fmt: off
         fill_id:    FillId
-        cost:       ScaledMonetaryAmount
+        cost:       EncodedMonetaryAmount
         # fmt: on
 
     @dataclass(frozen=True, kw_only=True)

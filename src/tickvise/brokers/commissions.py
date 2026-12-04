@@ -1,11 +1,11 @@
 from collections.abc import Callable
 
-from ..domain.constants import SCALE_FACTOR
+from ..domain.encodings import MONETARY_AMOUNT_ENCODING
 from ..domain.instruments import InstrumentBase
-from ..domain.types import Quantity, ScaledMonetaryAmount, ScaledPrice
+from ..domain.types import EncodedMonetaryAmount, EncodedPrice, MonetaryAmount, Quantity
 
 type CommissionModel = Callable[
-    [InstrumentBase, Quantity, ScaledPrice], ScaledMonetaryAmount
+    [InstrumentBase, Quantity, EncodedPrice], EncodedMonetaryAmount
 ]
 """
 Signature shared by all commission models: a callable that returns the costs
@@ -22,8 +22,8 @@ needs the price).
 def ib_micro_emini(
     _instrument: InstrumentBase,
     qty: Quantity,
-    _price: ScaledPrice,
-) -> ScaledMonetaryAmount:
+    _price: EncodedPrice,
+) -> EncodedMonetaryAmount:
     """
     IB Fixed-pricing all-in commission for a fill of CME Micro E-Mini futures as of Q3
     2026, in USD.
@@ -37,4 +37,6 @@ def ib_micro_emini(
     - NFA regulatory:   $0.011
     - Total:            $0.614
     """
-    return round(0.614 * SCALE_FACTOR) * qty
+    return EncodedMonetaryAmount(
+        MONETARY_AMOUNT_ENCODING.encode(MonetaryAmount(0.614)) * qty
+    )

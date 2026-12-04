@@ -9,7 +9,14 @@ from pathlib import Path
 from ..domain.enums import TimeUnit
 from ..domain.events import DomainEvents
 from ..domain.instruments import InstrumentBase
-from ..domain.types import BarInterval
+from ..domain.types import (
+    BarInterval,
+    DataSource,
+    EncodedPrice,
+    EncodedTimestamp,
+    Ticker,
+    Volume,
+)
 
 type DatabentoRtype = int
 
@@ -65,21 +72,21 @@ def databento_csv_to_pkl(
             if interval is None:
                 continue
 
-            instrument = ticker_to_instrument.get(row[c_symbol])
+            instrument = ticker_to_instrument.get(Ticker(row[c_symbol]))
             if instrument is None:
                 continue
 
             pickle.dump(
                 DomainEvents.NewBar(
                     instrument=instrument,
-                    period_start=int(row[c_ts]),
+                    period_start=EncodedTimestamp(int(row[c_ts])),
                     bar_interval=interval,
-                    open=int(row[c_open]),
-                    high=int(row[c_high]),
-                    low=int(row[c_low]),
-                    close=int(row[c_close]),
-                    volume=int(row[c_vol]),
-                    data_source="Databento",
+                    open=EncodedPrice(int(row[c_open])),
+                    high=EncodedPrice(int(row[c_high])),
+                    low=EncodedPrice(int(row[c_low])),
+                    close=EncodedPrice(int(row[c_close])),
+                    volume=Volume(int(row[c_vol])),
+                    data_source=DataSource("Databento"),
                 ),
                 f_out,
             )

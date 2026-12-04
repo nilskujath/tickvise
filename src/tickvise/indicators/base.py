@@ -110,7 +110,7 @@ class IndicatorBase(ABC):
         try:
             return self._history[(instrument, bar_interval)][deque_index]
         except IndexError:
-            return float("nan")
+            return IndicatorValue(float("nan"))
 
     @property
     @abstractmethod

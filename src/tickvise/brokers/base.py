@@ -10,6 +10,7 @@ from ..domain.events import (
     DomainEvents,
 )
 from ..domain.instruments import InstrumentBase
+from ..domain.types import Position, EncodedPrice, SignedPositionSize
 from ..messaging.eventbus import EventBus
 from ..messaging.subscriber import ConnectableSubscriberBase
 
@@ -148,3 +149,49 @@ class BrokerConnectorBase(ConnectableSubscriberBase):
                 The cancellation request to process.
         """
         ...
+
+
+def position_after_fill(
+    position: Position | None,
+    signed_qty: SignedPositionSize,
+    fill_price: EncodedPrice,
+) -> Position | None:
+    """
+    Return the position after a fill, using weighted average cost basis accounting, or
+    `None` if the fill flattens the position.
+
+    Four cases exist:
+    (1) Flattens (new size is zero): returns `None`.
+    (2) Opens or flips through flat (was flat, or the fill crosses zero): cost basis is
+    the fill price.
+    (3) Adds to the position (fill in the same direction): cost basis is the weighted
+    average of the existing position and the fill.
+    (4) Reduces the position (fill in the opposite direction, without crossing zero):
+    cost basis is unchanged.
+
+    Parameters:
+        position:
+            Position before the fill, or `None` if flat.
+        signed_qty:
+            Signed fill quantity (positive for buy, negative for sell).
+        fill_price:
+            Execution price.
+    """
+    size = position.size if position is not None else 0
+    new_size = SignedPositionSize(size + signed_qty)
+
+    if new_size == 0:
+        return None
+
+    if position is None or size * new_size < 0:
+        return Position(new_size, fill_price)
+
+    if size * signed_qty > 0:
+        return Position(
+            new_size,
+            EncodedPrice(
+                (size * position.cost_basis + signed_qty * fill_price) // new_size
+            ),
+        )
+
+    return position

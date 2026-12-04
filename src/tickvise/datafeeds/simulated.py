@@ -12,7 +12,7 @@ from time import time_ns
 
 from ..domain.events import SystemEvents
 from ..domain.instruments import InstrumentBase
-from ..domain.types import BarInterval
+from ..domain.types import BarInterval, EncodedTimestamp, Reason
 from ..messaging.backtest_eventbus import BacktestEventBus
 from .base import DatafeedConnectorBase
 
@@ -89,7 +89,7 @@ class SimulatedDatafeedConnector(DatafeedConnectorBase):
                 except EOFError:
                     break
                 if (bar.instrument, bar.bar_interval) in self._data_subscriptions:
-                    self.emit(replace(bar, timestamp=time_ns()))
+                    self.emit(replace(bar, timestamp=EncodedTimestamp(time_ns())))
                     bars_emitted += 1
                     if self._max_bars is not None and bars_emitted == self._max_bars:
                         break
@@ -97,7 +97,7 @@ class SimulatedDatafeedConnector(DatafeedConnectorBase):
         self._backtest_bus.wait_until_system_idle()
         self.emit(
             SystemEvents.ShutdownDecision(
-                reason=f"end of historical data ({bars_emitted} bars emitted)"
+                reason=Reason(f"end of historical data ({bars_emitted} bars emitted)")
             )
         )
 

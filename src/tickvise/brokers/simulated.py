@@ -14,13 +14,16 @@ from ..domain.enums import TradeSide
 from ..domain.events import DomainEvents, EventMessageBase
 from ..domain.instruments import InstrumentBase
 from ..domain.types import (
+    EncodedMonetaryAmount,
+    EncodedPrice,
+    FillId,
     OrderId,
     Position,
-    ScaledPrice,
+    Quantity,
     SignedPositionSize,
 )
 from ..messaging.backtest_eventbus import BacktestEventBus
-from .base import BrokerConnectorBase
+from .base import BrokerConnectorBase, position_after_fill
 from .commissions import CommissionModel
 
 
@@ -73,8 +76,7 @@ class SimulatedBrokerConnector(BrokerConnectorBase):
                 Optional callable that computes the costs (commissions and fees) of a
                     fill, given the instrument, quantity, and fill price, as an amount
                     in the currency of the instrument.
-                The costs are reported in a `CostReport` after the fill and folded into
-                    the position's cost basis: added for buys, subtracted for sells.
+                The costs are reported in a `CostReport` after the fill.
                 Defaults to zero costs if not provided.
         """
         if not isinstance(event_bus, BacktestEventBus):
@@ -84,10 +86,11 @@ class SimulatedBrokerConnector(BrokerConnectorBase):
             )
 
         # fmt: off
-        self._commission_model = commission_model or (lambda inst, qty, price: 0)
+        self._commission_model = commission_model or (
+            lambda inst, qty, price: EncodedMonetaryAmount(0)
+        )
         self._working_orders:   dict[OrderId, DomainEvents.OrderRequest] = {}
-        self._position:         dict[InstrumentBase, SignedPositionSize]  = {}
-        self._cost_basis:       dict[InstrumentBase, ScaledPrice]         = {}
+        self._positions:        dict[InstrumentBase, Position]            = {}
         # fmt: on
 
         super().__init__(event_bus, instruments)
@@ -285,16 +288,12 @@ class SimulatedBrokerConnector(BrokerConnectorBase):
             if fill_price >= order.limit_price:
                 self._fill(order=limit_order, fill_price=fill_price)
 
-    def _fill(self, order: DomainEvents.OrderRequest, fill_price: ScaledPrice) -> None:
+    def _fill(self, order: DomainEvents.OrderRequest, fill_price: EncodedPrice) -> None:
         """
         Execute a complete fill for the given order at the given price.
 
         The costs of the fill are computed via the injected commission model and
         reported in a `CostReport` right after the `Fill`.
-        They are also folded into the effective price used for cost basis accounting:
-        added for buys, subtracted for sells.
-        This matches Interactive Brokers' `avgCost` behavior, where the position's
-        cost basis includes commissions and fees.
 
         Parameters:
             order:
@@ -302,26 +301,17 @@ class SimulatedBrokerConnector(BrokerConnectorBase):
             fill_price:
                 The execution price.
         """
-        signed_fill_qty = order.qty if order.trade_side is TradeSide.BUY else -order.qty
+        signed_fill_qty = SignedPositionSize(
+            order.qty if order.trade_side is TradeSide.BUY else -order.qty
+        )
 
-        fill_id = uuid4()
+        fill_id = FillId(uuid4())
         cost = self._commission_model(order.instrument, order.qty, fill_price)
-
-        # The cost basis is a price per contract, so the cost is spread over the
-        # contracts filled and converted into price points via the multiplier
-        price_adjustment = cost // (order.qty * order.instrument.multiplier)
-        if order.trade_side is TradeSide.BUY:
-            effective_price = fill_price + price_adjustment
-        else:
-            effective_price = fill_price - price_adjustment
 
         del self._working_orders[order.order_id]
 
-        held = self._update_position(
-            self._position.get(order.instrument, 0),
-            self._cost_basis.get(order.instrument),
-            signed_fill_qty,
-            effective_price,
+        held = position_after_fill(
+            self._positions.get(order.instrument), signed_fill_qty, fill_price
         )
 
         self.emit(
@@ -331,9 +321,11 @@ class SimulatedBrokerConnector(BrokerConnectorBase):
                 fill_id=fill_id,
                 trade_side=order.trade_side,
                 filled_qty=order.qty,
-                remaining_qty=0,
+                remaining_qty=Quantity(0),
                 fill_price=fill_price,
-                signed_position_size=held.size if held is not None else 0,
+                signed_position_size=(
+                    held.size if held is not None else SignedPositionSize(0)
+                ),
                 position_cost_basis=held.cost_basis if held is not None else None,
             )
         )
@@ -344,58 +336,6 @@ class SimulatedBrokerConnector(BrokerConnectorBase):
         )
 
         if held is None:
-            self._position.pop(order.instrument)
-            self._cost_basis.pop(order.instrument)
+            self._positions.pop(order.instrument)
         else:
-            self._position[order.instrument] = held.size
-            self._cost_basis[order.instrument] = held.cost_basis
-
-    @staticmethod
-    def _update_position(
-        size: SignedPositionSize,
-        cost_basis: ScaledPrice | None,
-        signed_qty: SignedPositionSize,
-        fill_price: ScaledPrice,
-    ) -> Position | None:
-        """
-        Compute the post-fill position state using weighted average cost basis
-        accounting.
-
-        Returns the updated `Position`, or `None` if the fill flattens the position.
-
-        Four cases exist:
-        (1) Flattens (new size is zero): returns `None`.
-        (2) Opens or flips through flat (was flat, or the fill crosses zero): cost
-        basis is the fill price.
-        (3) Adds to the position (fill in the same direction): cost basis is the
-        weighted average of the existing position and the fill.
-        (4) Reduces the position (fill in the opposite direction, without crossing
-        zero): cost basis is unchanged.
-
-        Parameters:
-            size:
-                Current signed position size (0 if flat).
-            cost_basis:
-                Current weighted average entry price, or `None` if flat.
-            signed_qty:
-                Signed fill quantity (positive for buy, negative for sell).
-            fill_price:
-                Execution price.
-        """
-        new_size = size + signed_qty
-
-        if new_size == 0:
-            return None
-
-        if size == 0 or size * new_size < 0:
-            return Position(new_size, fill_price)
-
-        if size * signed_qty > 0:
-            assert cost_basis is not None
-            return Position(
-                new_size,
-                (size * cost_basis + signed_qty * fill_price) // new_size,
-            )
-
-        assert cost_basis is not None
-        return Position(new_size, cost_basis)
+            self._positions[order.instrument] = held

@@ -18,7 +18,8 @@ from ..domain.types import (
     IndicatorReading,
     OrderId,
     Quantity,
-    ScaledPrice,
+    EncodedPrice,
+    Reason,
 )
 
 from ..indicators.base import IndicatorBase
@@ -122,11 +123,13 @@ class StrategyBase(SubscriberBase):
             The net signed position size, or `0` if no position is held.
         """
         held_position = self._positions.get(instrument or self._current_instrument)
-        return held_position.size if held_position is not None else 0
+        return (
+            held_position.size if held_position is not None else SignedPositionSize(0)
+        )
 
     def cost_basis(
         self, instrument: InstrumentBase | None = None
-    ) -> ScaledPrice | None:
+    ) -> EncodedPrice | None:
         """
         Return the cost basis of the current position for the given instrument.
 
@@ -136,7 +139,7 @@ class StrategyBase(SubscriberBase):
                     inside a `_bar_context`.
 
         Returns:
-            The cost basis as a `ScaledPrice`, or `None` if no position is held.
+            The cost basis as an `EncodedPrice`, or `None` if no position is held.
         """
         held_position = self._positions.get(instrument or self._current_instrument)
         return held_position.cost_basis if held_position is not None else None
@@ -199,8 +202,8 @@ class StrategyBase(SubscriberBase):
         self,
         trade_side: TradeSide,
         qty: Quantity,
-        limit_price: ScaledPrice,
-        stop_price: ScaledPrice | None = None,
+        limit_price: EncodedPrice,
+        stop_price: EncodedPrice | None = None,
         instrument: InstrumentBase | None = None,
     ) -> OrderId:
         """
@@ -230,7 +233,7 @@ class StrategyBase(SubscriberBase):
         """
         event = DomainEvents.OrderRequest(
             instrument=instrument or self._current_instrument,
-            order_id=(order_id := uuid4()),
+            order_id=(order_id := OrderId(uuid4())),
             trade_side=trade_side,
             qty=qty,
             limit_price=limit_price,
@@ -304,7 +307,7 @@ class StrategyBase(SubscriberBase):
         if indicator.name in self._indicators:
             self.emit(
                 SystemEvents.ShutdownDecision(
-                    reason=f"duplicate indicator {indicator.name!r}."
+                    reason=Reason(f"duplicate indicator {indicator.name!r}.")
                 )
             )
             raise ValueError(f"duplicate indicator {indicator.name!r}.")

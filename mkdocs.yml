@@ -51,7 +51,7 @@ nav:
     - base.py: reference/datafeeds/base.md
     - simulated.py: reference/datafeeds/simulated.md
   - .domain:
-    - constants.py: reference/domain/constants.md
+    - encodings.py: reference/domain/encodings.md
     - enums.py: reference/domain/enums.md
     - events.py: reference/domain/events.md
     - instruments.py: reference/domain/instruments.md
@@ -128,6 +128,7 @@ plugins:
         options:
           docstring_style: google
           members_order: source       # keeps methods in source-file order
+          group_by_category: false    # keeps source order across attributes, classes, functions
           show_if_no_docstring: true  # shows undocumented members
           filters: []                 # shows private _-prefixed members
 

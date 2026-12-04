@@ -13,10 +13,10 @@ from ..domain.instruments import InstrumentBase
 from ..domain.types import (
     FillId,
     Quantity,
-    ScaledMonetaryAmount,
-    ScaledPrice,
+    EncodedMonetaryAmount,
+    EncodedPrice,
     SignedPositionSize,
-    UnixNs,
+    EncodedTimestamp,
 )
 
 type RoundtripNumber = int
@@ -94,14 +94,14 @@ class Roundtrip:
     instrument:             InstrumentBase
     number:                 RoundtripNumber
     side:                   PositionSide
-    entry_period_start:     UnixNs | None
-    exit_period_start:      UnixNs | None
+    entry_period_start:     EncodedTimestamp | None
+    exit_period_start:      EncodedTimestamp | None
     fills:                  tuple[DomainEvents.Fill, ...]
-    pnl:                    ScaledMonetaryAmount
-    costs:                  ScaledMonetaryAmount
-    net_pnl:                ScaledMonetaryAmount
-    mfe:                    ScaledMonetaryAmount
-    mae:                    ScaledMonetaryAmount
+    pnl:                    EncodedMonetaryAmount
+    costs:                  EncodedMonetaryAmount
+    net_pnl:                EncodedMonetaryAmount
+    mfe:                    EncodedMonetaryAmount
+    mae:                    EncodedMonetaryAmount
     holding_period_in_bars: BarCount
     max_position:           Quantity
     # fmt: on
@@ -171,18 +171,18 @@ class _RoundtripInProgress:
     number:                 RoundtripNumber
     side:                   PositionSide
     size:                   SignedPositionSize
-    cash_flow:              ScaledMonetaryAmount
+    cash_flow:              EncodedMonetaryAmount
     max_position:           Quantity
     fills:                  list[DomainEvents.Fill]
-    pnl:                    ScaledMonetaryAmount | None = None
-    mfe:                    ScaledMonetaryAmount = 0
-    mae:                    ScaledMonetaryAmount = 0
+    pnl:                    EncodedMonetaryAmount | None = None
+    mfe:                    EncodedMonetaryAmount = EncodedMonetaryAmount(0)
+    mae:                    EncodedMonetaryAmount = EncodedMonetaryAmount(0)
     holding_period_in_bars: BarCount = 0
-    entry_period_start:     UnixNs | None = None
-    exit_period_start:      UnixNs | None = None
+    entry_period_start:     EncodedTimestamp | None = None
+    exit_period_start:      EncodedTimestamp | None = None
     # fmt: on
 
-    def pnl_at(self, price: ScaledPrice) -> ScaledMonetaryAmount:
+    def pnl_at(self, price: EncodedPrice) -> EncodedMonetaryAmount:
         """
         Return the PnL (realized plus unrealized) of the roundtrip with its position
         valued at the given price.
@@ -194,10 +194,12 @@ class _RoundtripInProgress:
         Returns:
             The cash flow so far plus the cash flow of closing the position at `price`.
         """
-        return self.cash_flow + self.size * price * self.instrument.multiplier
+        return EncodedMonetaryAmount(
+            self.cash_flow + self.size * price * self.instrument.multiplier
+        )
 
     def has_all_cost_reports(
-        self, reported_costs: dict[FillId, ScaledMonetaryAmount]
+        self, reported_costs: dict[FillId, EncodedMonetaryAmount]
     ) -> bool:
         """
         Return whether the cost reports of all fills processed so far have arrived.
@@ -213,7 +215,7 @@ class _RoundtripInProgress:
         )
 
     def completed(
-        self, reported_costs: dict[FillId, ScaledMonetaryAmount]
+        self, reported_costs: dict[FillId, EncodedMonetaryAmount]
     ) -> Roundtrip:
         """
         Return the roundtrip built from the data collected so far.
@@ -236,7 +238,7 @@ class _RoundtripInProgress:
         # contracts it opens and closes (from flat, all of them are opened; to flat,
         # all of them are closed); the remainder of the integer division goes to the
         # closing part, so the two parts add up to the reported costs exactly
-        costs: ScaledMonetaryAmount = 0
+        costs = 0
         for fill in self.fills:
             cost = reported_costs.get(fill.fill_id)
             if cost is None:
@@ -257,8 +259,8 @@ class _RoundtripInProgress:
             exit_period_start=self.exit_period_start,
             fills=tuple(self.fills),
             pnl=self.pnl,
-            costs=costs,
-            net_pnl=self.pnl - costs,
+            costs=EncodedMonetaryAmount(costs),
+            net_pnl=EncodedMonetaryAmount(self.pnl - costs),
             mfe=max(self.mfe, self.pnl),
             mae=min(self.mae, self.pnl),
             holding_period_in_bars=self.holding_period_in_bars,
@@ -322,7 +324,7 @@ def extract_roundtrips(events: Iterable[EventMessageBase]) -> Iterator[Roundtrip
     awaiting_cost_reports: dict[InstrumentBase, deque[_RoundtripInProgress]] = (
         defaultdict(deque)
     )
-    reported_costs: dict[FillId, ScaledMonetaryAmount] = {}
+    reported_costs: dict[FillId, EncodedMonetaryAmount] = {}
 
     for event in events:
         match event:
@@ -338,14 +340,15 @@ def extract_roundtrips(events: Iterable[EventMessageBase]) -> Iterator[Roundtrip
                 ):
                     # Adding to or reducing the position
                     open_roundtrip.fills.append(fill)
-                    open_roundtrip.cash_flow -= (
-                        (size_after - open_roundtrip.size)
+                    open_roundtrip.cash_flow = EncodedMonetaryAmount(
+                        open_roundtrip.cash_flow
+                        - (size_after - open_roundtrip.size)
                         * fill.fill_price
                         * instrument.multiplier
                     )
                     open_roundtrip.size = size_after
-                    open_roundtrip.max_position = max(
-                        open_roundtrip.max_position, abs(size_after)
+                    open_roundtrip.max_position = Quantity(
+                        max(open_roundtrip.max_position, abs(size_after))
                     )
                     continue
 
@@ -371,8 +374,10 @@ def extract_roundtrips(events: Iterable[EventMessageBase]) -> Iterator[Roundtrip
                         number=roundtrip_count[instrument],
                         side=side,
                         size=size_after,
-                        cash_flow=-size_after * entry_price * instrument.multiplier,
-                        max_position=abs(size_after),
+                        cash_flow=EncodedMonetaryAmount(
+                            -size_after * entry_price * instrument.multiplier
+                        ),
+                        max_position=Quantity(abs(size_after)),
                         fills=[fill],
                     )
 

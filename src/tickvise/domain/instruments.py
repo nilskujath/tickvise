@@ -13,7 +13,7 @@ from .types import (
     Exchange,
     Currency,
     Multiplier,
-    StrikePrice,
+    EncodedPrice,
     ExpirationDate,
 )
 
@@ -68,7 +68,7 @@ class Instrument:
                     parameter.
         """
 
-        multiplier: Multiplier = field(default=1, init=False)
+        multiplier: Multiplier = field(default=Multiplier(1), init=False)
 
     @dataclass(frozen=True, kw_only=True)
     class Future(InstrumentBase):
@@ -120,7 +120,7 @@ class Instrument:
 
         # fmt: off
         expiry:     ExpirationDate
-        strike:     StrikePrice
+        strike:     EncodedPrice
         right:      OptionRight
         # fmt: on
 
@@ -152,6 +152,6 @@ class Instrument:
 
         # fmt: off
         expiry:     ExpirationDate
-        strike:     StrikePrice
+        strike:     EncodedPrice
         right:      OptionRight
         # fmt: on

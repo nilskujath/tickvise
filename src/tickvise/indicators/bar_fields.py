@@ -13,10 +13,10 @@ class Open(IndicatorBase):
 
     @property
     def name(self) -> IndicatorName:
-        return "Open"
+        return IndicatorName("Open")
 
     def _compute(self, bar: DomainEvents.NewBar) -> IndicatorValue:
-        return bar.open
+        return IndicatorValue(bar.open)
 
 
 class High(IndicatorBase):
@@ -24,10 +24,10 @@ class High(IndicatorBase):
 
     @property
     def name(self) -> IndicatorName:
-        return "High"
+        return IndicatorName("High")
 
     def _compute(self, bar: DomainEvents.NewBar) -> IndicatorValue:
-        return bar.high
+        return IndicatorValue(bar.high)
 
 
 class Low(IndicatorBase):
@@ -35,10 +35,10 @@ class Low(IndicatorBase):
 
     @property
     def name(self) -> IndicatorName:
-        return "Low"
+        return IndicatorName("Low")
 
     def _compute(self, bar: DomainEvents.NewBar) -> IndicatorValue:
-        return bar.low
+        return IndicatorValue(bar.low)
 
 
 class Close(IndicatorBase):
@@ -46,10 +46,10 @@ class Close(IndicatorBase):
 
     @property
     def name(self) -> IndicatorName:
-        return "Close"
+        return IndicatorName("Close")
 
     def _compute(self, bar: DomainEvents.NewBar) -> IndicatorValue:
-        return bar.close
+        return IndicatorValue(bar.close)
 
 
 class Volume(IndicatorBase):
@@ -59,7 +59,7 @@ class Volume(IndicatorBase):
 
     @property
     def name(self) -> IndicatorName:
-        return "Volume"
+        return IndicatorName("Volume")
 
     def _compute(self, bar: DomainEvents.NewBar) -> IndicatorValue:
-        return bar.volume
+        return IndicatorValue(bar.volume)

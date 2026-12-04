@@ -28,7 +28,7 @@ Namespaces needed for building and operating the trading infrastructure.
 
     ---
 
-    [:material-link-variant: View `domain` package API](domain/constants.md)
+    [:material-link-variant: View `domain` package API](domain/encodings.md)
 
 -   __.indicators__&nbsp;&nbsp;
 
@@ -86,6 +86,6 @@ strategy development lifecycle.
 
     ---
 
-    [:material-link-variant: View `utils` package API](utils/post_init_hook.md)
+    [:material-link-variant: View `utils` package API](utils/encoding.md)
 
 </div>

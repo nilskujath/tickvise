@@ -10,6 +10,7 @@ from math import isnan
 from ..domain.enums import TradeSide
 from ..domain.events import DomainEvents
 from ..domain.instruments import InstrumentBase
+from ..domain.types import Quantity
 
 from ..indicators.bar_fields import Close
 from ..indicators.moving_averages import SMA
@@ -100,6 +101,10 @@ class SMACrossover(StrategyBase):
         target_position = 1 if fast > slow else -1
         position = self.position()
         if position < target_position:
-            self.submit_order(TradeSide.BUY, target_position - position, event.close)
+            self.submit_order(
+                TradeSide.BUY, Quantity(target_position - position), event.close
+            )
         elif position > target_position:
-            self.submit_order(TradeSide.SELL, position - target_position, event.close)
+            self.submit_order(
+                TradeSide.SELL, Quantity(position - target_position), event.close
+            )

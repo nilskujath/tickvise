@@ -13,6 +13,7 @@ from threading  import Thread
 # fmt: off
 from .eventbus              import EventBus
 from ..domain.events        import EventMessageBase, SystemEvents
+from ..domain.types         import Reason
 from ..utils.post_init_hook import HasPostInitHook
 # fmt: on
 
@@ -128,7 +129,7 @@ class SubscriberBase(HasPostInitHook):
             try:
                 self._on_event(event_message)
             except Exception:
-                self.emit(SystemEvents.ShutdownDecision(reason=format_exc()))
+                self.emit(SystemEvents.ShutdownDecision(reason=Reason(format_exc())))
             self._queue.task_done()
 
             if isinstance(event_message, SystemEvents.ShutdownDecision):

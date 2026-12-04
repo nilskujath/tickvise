@@ -51,7 +51,7 @@ class SMA(IndicatorBase):
         Returns a unique identifier including the period and source indicator name
         (e.g., `"SMA (20, Close)"`).
         """
-        return f"SMA ({self._period}, {self._source.name})"
+        return IndicatorName(f"SMA ({self._period}, {self._source.name})")
 
     def _compute(self, bar: DomainEvents.NewBar) -> IndicatorValue:
         """
@@ -73,5 +73,5 @@ class SMA(IndicatorBase):
             self._source[bar.instrument, bar.bar_interval, -1]
         )
         if len(self._sliding_window[key]) < self._period:
-            return float("nan")
-        return sum(self._sliding_window[key]) / self._period
+            return IndicatorValue(float("nan"))
+        return IndicatorValue(sum(self._sliding_window[key]) / self._period)
