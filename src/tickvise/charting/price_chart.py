@@ -701,13 +701,6 @@ def generate_price_charts(
         bottom_axes.tick_params(axis="x", labelrotation=90, labelsize=8)
 
         # Title: instrument, bar interval, and time range
-        label_parts: list[str] = [instrument.ticker]
-        if (expiry := getattr(instrument, "expiry", None)) is not None:
-            label_parts.append(str(expiry))
-        strike = getattr(instrument, "strike", None)
-        right = getattr(instrument, "right", None)
-        if strike is not None and right is not None:
-            label_parts.append(f"{right.name[0]}{strike:g}")
         start_text, end_text = (
             datetime.fromtimestamp(ns / 1_000_000_000, tz=timezone.utc).strftime(
                 "%Y-%m-%d %H:%M:%S"
@@ -715,7 +708,7 @@ def generate_price_charts(
             for ns in (start_ns, end_ns)
         )
         figure.suptitle(
-            f"{' '.join(label_parts)}{interval_text}  {start_text} to {end_text}",
+            f"{instrument.label}{interval_text}  {start_text} to {end_text}",
             fontsize=10,
         )
 

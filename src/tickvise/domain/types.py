@@ -298,24 +298,6 @@ class TimeUnit(Enum):
     HOUR = "HOUR"
 
 
-class OptionRight(Enum):
-    """
-    Enumeration of option contract rights.
-
-    A `CALL` gives the buyer the right to buy the underlying at the strike price,
-    and obliges the seller to sell at that price if exercised.
-
-    A `PUT` gives the buyer the right to sell the underlying at the strike price,
-    and obliges the seller to buy at that price if exercised.
-
-    Example:
-        `OptionRight.CALL` for a call option on MNQ futures.
-    """
-
-    CALL = "CALL"
-    PUT = "PUT"
-
-
 class BarInterval(NamedTuple):
     """
     Value type that represents a bar aggregation period as a time unit and a multiplier.

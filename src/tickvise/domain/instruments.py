@@ -1,8 +1,5 @@
 """
 Data structures for specifying tradable instruments.
-
-An instrument specification carries enough information to uniquely identify a security
-or derivative contract.
 """
 
 from dataclasses import dataclass, field
@@ -12,9 +9,7 @@ from .types import (
     Exchange,
     Currency,
     Multiplier,
-    EncodedPrice,
     ExpirationDate,
-    OptionRight,
 )
 
 
@@ -22,6 +17,10 @@ from .types import (
 class InstrumentBase:
     """
     Base class for all data structures used to specify tradable instruments.
+
+    Two specifications are equal (and have the same hash) if their identifying fields
+    are equal. `currency` and `multiplier` are not identifying, since they follow from
+    the instrument, and are therefore excluded from comparison and hashing.
 
     Parameters:
         ticker:
@@ -38,9 +37,19 @@ class InstrumentBase:
     # fmt: off
     ticker:     Ticker
     exchange:   Exchange
-    currency:   Currency
-    multiplier: Multiplier
+    currency:   Currency   = field(compare=False)
+    multiplier: Multiplier = field(compare=False)
     # fmt: on
+
+    @property
+    def label(self) -> str:
+        """
+        Short human-readable name of the instrument (e.g., for chart titles).
+
+        Example:
+            `"SPY"` for an equity with the ticker `SPY`.
+        """
+        return self.ticker
 
 
 class Instrument:
@@ -68,7 +77,7 @@ class Instrument:
                     parameter.
         """
 
-        multiplier: Multiplier = field(default=Multiplier(1), init=False)
+        multiplier: Multiplier = field(default=Multiplier(1), init=False, compare=False)
 
     @dataclass(frozen=True, kw_only=True)
     class Future(InstrumentBase):
@@ -77,7 +86,9 @@ class Instrument:
 
         Parameters:
             ticker:
-                Exchange-assigned short code for the futures contract.
+                Exchange-assigned short code for the futures product (e.g., `MNQ`), not
+                    for a single contract; the contract is identified together with
+                    `exchange` and `expiry`.
             exchange:
                 Exchange the futures contract is listed on.
             currency:
@@ -92,66 +103,12 @@ class Instrument:
 
         expiry: ExpirationDate
 
-    @dataclass(frozen=True, kw_only=True)
-    class Option(InstrumentBase):
-        """
-        An option on an equity or index.
+        @property
+        def label(self) -> str:
+            """
+            Short human-readable name of the futures contract (e.g., for chart titles).
 
-        Parameters:
-            ticker:
-                Exchange-assigned short code for the underlying.
-            exchange:
-                Exchange the option is listed on.
-            currency:
-                Currency the option is denominated in.
-            expiry:
-                Contract expiration date.
-            strike:
-                Strike price of the option.
-            right:
-                Call or put.
-            multiplier:
-                How much one point of price movement of one option contract is worth
-                    in its currency.
-                Equals the number of units of the underlying that one option contract
-                    controls, since the option price is quoted per unit (e.g., 100 for
-                    standard US equity options).
-        """
-
-        # fmt: off
-        expiry:     ExpirationDate
-        strike:     EncodedPrice
-        right:      OptionRight
-        # fmt: on
-
-    @dataclass(frozen=True, kw_only=True)
-    class FuturesOption(InstrumentBase):
-        """
-        An option on a futures contract.
-
-        Parameters:
-            ticker:
-                Exchange-assigned short code for the underlying future.
-            exchange:
-                Exchange the option is listed on.
-            currency:
-                Currency the option is denominated in.
-            expiry:
-                Contract expiration date.
-            strike:
-                Strike price of the option.
-            right:
-                Call or put.
-            multiplier:
-                How much one point of price movement of one option contract is worth
-                    in its currency.
-                Equals the point multiplier of the underlying futures contract when, as
-                    usual, one option contract is exercised into one futures contract
-                    and quoted in the same points (e.g., 50 for options on ES futures).
-        """
-
-        # fmt: off
-        expiry:     ExpirationDate
-        strike:     EncodedPrice
-        right:      OptionRight
-        # fmt: on
+            Example:
+                `"MNQ 2024-12-20"` for the MNQ contract expiring on December 20, 2024.
+            """
+            return f"{self.ticker} {self.expiry.isoformat()}"

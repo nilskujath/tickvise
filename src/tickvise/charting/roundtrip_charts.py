@@ -116,7 +116,7 @@ def _events_around_roundtrips(
     if starting:
         (instrument, period_start), missing = next(iter(starting.items()))
         raise ValueError(
-            f"Entry bar of roundtrip {missing[0].number} of {instrument.ticker} "
+            f"Entry bar of roundtrip {missing[0].number} of {instrument.label} "
             f"(period start {period_start}) is not part of the event messages"
         )
 
@@ -446,7 +446,7 @@ def generate_journey_charts(
         for panel_axes in (pnl_axes, journey_axes, holding_axes):
             panel_axes.grid(True, axis="y", alpha=0.3)
 
-        figure.suptitle(f"{instrument.ticker}  roundtrip journeys", fontsize=10)
+        figure.suptitle(f"{instrument.label}  roundtrip journeys", fontsize=10)
 
         # Tighten the panel spacing and margins, leaving 0.2 inches for the title
         figure.tight_layout(rect=(0, 0, 1, 1 - 0.2 / figure.get_figheight()))

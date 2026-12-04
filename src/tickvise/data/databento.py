@@ -13,25 +13,25 @@ from ..domain.types import (
     DataSource,
     EncodedPrice,
     EncodedTimestamp,
-    Ticker,
     TimeUnit,
     Volume,
 )
 
 type DatabentoRtype = int
+type DatabentoSymbol = str
 
 
 def databento_csv_to_pkl(
     csv_path: Path,
     output_path: Path,
-    instruments: set[InstrumentBase],
+    instruments: dict[DatabentoSymbol, InstrumentBase],
 ) -> None:
     """
     Converts a Databento-format CSV export of aggregated bars (OHLCV schema) into a
     pickle file of serialized `DomainEvents.NewBar` event messages for replay by
     `SimulatedDatafeedConnector`.
 
-    Each row whose `rtype` maps to a known `BarInterval` and whose `symbol` appears in
+    Each row whose `rtype` maps to a known `BarInterval` and whose `symbol` is a key of
     `instruments` produces one serialized `DomainEvents.NewBar` event.
     Rows that match neither are silently skipped.
 
@@ -41,15 +41,14 @@ def databento_csv_to_pkl(
         output_path:
             Path for the output `.pkl` file (created or overwritten).
         instruments:
-            Set of `InstrumentBase` instances whose tickers should be matched
-            against the CSV `symbol` column.
+            Mapping from Databento's raw symbol (the CSV `symbol` column, e.g.,
+            `MNQZ4`) to the instrument it denotes.
     """
     rtype_to_barinterval: dict[DatabentoRtype, BarInterval] = {
         32: BarInterval(TimeUnit.SECOND),
         33: BarInterval(TimeUnit.MINUTE),
         34: BarInterval(TimeUnit.HOUR),
     }
-    ticker_to_instrument = {i.ticker: i for i in instruments}
 
     with open(csv_path, newline="") as f_in, open(output_path, "wb") as f_out:
         reader = csv.reader(f_in)
@@ -71,7 +70,7 @@ def databento_csv_to_pkl(
             if interval is None:
                 continue
 
-            instrument = ticker_to_instrument.get(Ticker(row[c_symbol]))
+            instrument = instruments.get(row[c_symbol])
             if instrument is None:
                 continue
 
