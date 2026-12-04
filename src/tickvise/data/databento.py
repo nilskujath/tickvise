@@ -6,7 +6,6 @@ import csv
 import pickle
 from pathlib import Path
 
-from ..domain.enums import TimeUnit
 from ..domain.events import DomainEvents
 from ..domain.instruments import InstrumentBase
 from ..domain.types import (
@@ -15,6 +14,7 @@ from ..domain.types import (
     EncodedPrice,
     EncodedTimestamp,
     Ticker,
+    TimeUnit,
     Volume,
 )
 

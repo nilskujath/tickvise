@@ -7,7 +7,6 @@ or derivative contract.
 
 from dataclasses import dataclass, field
 
-from .enums import OptionRight
 from .types import (
     Ticker,
     Exchange,
@@ -15,6 +14,7 @@ from .types import (
     Multiplier,
     EncodedPrice,
     ExpirationDate,
+    OptionRight,
 )
 
 

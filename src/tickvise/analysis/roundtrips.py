@@ -7,7 +7,6 @@ from collections import defaultdict, deque
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 
-from ..domain.enums import PositionSide
 from ..domain.events import DomainEvents, EventMessageBase, SystemEvents
 from ..domain.instruments import InstrumentBase
 from ..domain.types import (
@@ -17,6 +16,7 @@ from ..domain.types import (
     EncodedPrice,
     SignedPositionSize,
     EncodedTimestamp,
+    PositionSide,
 )
 
 type RoundtripNumber = int

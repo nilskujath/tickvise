@@ -10,7 +10,6 @@ live broker connector would produce.
 
 from uuid import uuid4
 
-from ..domain.enums import TradeSide
 from ..domain.events import DomainEvents, EventMessageBase
 from ..domain.instruments import InstrumentBase
 from ..domain.types import (
@@ -21,6 +20,7 @@ from ..domain.types import (
     Position,
     Quantity,
     SignedPositionSize,
+    TradeSide,
 )
 from ..messaging.backtest_eventbus import BacktestEventBus
 from .base import BrokerConnectorBase, position_after_fill

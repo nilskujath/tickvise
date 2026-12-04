@@ -54,7 +54,6 @@ nav:
     - simulated.py: reference/datafeeds/simulated.md
   - .domain:
     - encodings.py: reference/domain/encodings.md
-    - enums.py: reference/domain/enums.md
     - events.py: reference/domain/events.md
     - instruments.py: reference/domain/instruments.md
     - types.py: reference/domain/types.md

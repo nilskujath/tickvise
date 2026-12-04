@@ -18,7 +18,6 @@ from matplotlib.patches import FancyBboxPatch
 from matplotlib.path import Path as MplPath
 
 from ..domain.encodings import PRICE_ENCODING, SCALING_FACTOR
-from ..domain.enums import TimeUnit, TradeSide
 from ..domain.events import (
     DomainEvents,
     EventMessageBase,
@@ -26,7 +25,7 @@ from ..domain.events import (
     SystemEvents,
 )
 from ..domain.instruments import InstrumentBase
-from ..domain.types import IndicatorName
+from ..domain.types import IndicatorName, TimeUnit, TradeSide
 from .config import (
     POSITION_PANEL_PLOT_GROUP,
     BarStyle,

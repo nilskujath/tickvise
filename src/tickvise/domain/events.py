@@ -13,7 +13,6 @@ from time           import time_ns
 # fmt: on
 
 
-from .enums import TradeSide
 from .instruments import InstrumentBase
 from .types import (
     EncodedTimestamp,
@@ -30,6 +29,7 @@ from .types import (
     FillId,
     BrokerFillId,
     EncodedMonetaryAmount,
+    TradeSide,
 )
 
 

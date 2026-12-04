@@ -7,10 +7,9 @@ production-ready strategies.
 
 from math import isnan
 
-from ..domain.enums import TradeSide
 from ..domain.events import DomainEvents
 from ..domain.instruments import InstrumentBase
-from ..domain.types import Quantity
+from ..domain.types import Quantity, TradeSide
 
 from ..indicators.bar_fields import Close
 from ..indicators.moving_averages import SMA

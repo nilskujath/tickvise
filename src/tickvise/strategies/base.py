@@ -8,7 +8,6 @@ from contextlib import contextmanager
 from uuid import uuid4
 
 
-from ..domain.enums import TradeSide
 from ..domain.events import DomainEvents, EventMessageBase, SystemEvents
 from ..domain.instruments import InstrumentBase
 from ..domain.types import (
@@ -20,6 +19,7 @@ from ..domain.types import (
     Quantity,
     EncodedPrice,
     Reason,
+    TradeSide,
 )
 
 from ..indicators.base import IndicatorBase
