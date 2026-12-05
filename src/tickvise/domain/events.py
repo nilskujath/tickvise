@@ -510,8 +510,10 @@ class SystemEvents:
             source_bar:
                 The `NewBar` event these readings were computed from.
             readings:
-                Mapping of indicator name to its computed reading.
+                Pairs of indicator name and its computed reading.
+                A tuple instead of a `dict`, so that the event stays immutable
+                    (`dict(readings)` gives a mapping for lookups).
         """
 
         source_bar: "DomainEvents.NewBar"
-        readings: dict[IndicatorName, IndicatorReading]
+        readings: tuple[tuple[IndicatorName, IndicatorReading], ...]

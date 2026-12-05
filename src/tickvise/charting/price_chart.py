@@ -215,7 +215,7 @@ def generate_price_charts(
         # their own panel, solid lines, and colors from the palette; only the fields
         # the user set (not None) override them
         example_indicator_readings = (
-            events_by_type_dict[SystemEvents.IndicatorUpdate][0].readings
+            dict(events_by_type_dict[SystemEvents.IndicatorUpdate][0].readings)
             if events_by_type_dict[SystemEvents.IndicatorUpdate]
             else {}
         )
@@ -379,7 +379,7 @@ def generate_price_charts(
             indicator_x: list[float] = []
             indicator_y: list[float] = []
             for indicator_update in events_by_type_dict[SystemEvents.IndicatorUpdate]:
-                reading = indicator_update.readings[name]
+                reading = dict(indicator_update.readings)[name]
                 if math.isnan(reading.value):
                     continue
                 indicator_x.append(

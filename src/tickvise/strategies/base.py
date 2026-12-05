@@ -336,7 +336,9 @@ class StrategyBase(SubscriberBase):
             )
         self.emit(
             SystemEvents.IndicatorUpdate(
-                instrument=event.instrument, source_bar=event, readings=readings
+                instrument=event.instrument,
+                source_bar=event,
+                readings=tuple(readings.items()),
             )
         )
 
