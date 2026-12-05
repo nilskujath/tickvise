@@ -37,6 +37,13 @@ from .types import (
 )
 
 
+def wall_clock_time() -> EncodedTimestamp:
+    """
+    Current wall-clock time, used as the default `timestamp` of event messages.
+    """
+    return EncodedTimestamp(time_ns())
+
+
 @dataclass(frozen=True, kw_only=True)
 class EventMessageBase:
     """
@@ -51,23 +58,23 @@ class EventMessageBase:
             Wall-clock time of event creation.
         data_time:
             Latest bar close the event bus had seen when it published the event (for a
-                `NewBar`, its own close); set by the event bus, `None` before the first
-                bar.
+                [`NewBar`](events.md#tickvise.domain.events.DomainEvents.NewBar), its
+                own close); set by the event bus, `None` before the first bar.
             Not yet set by the event bus, so currently always `None`.
     """
 
-    timestamp: EncodedTimestamp = field(
-        default_factory=lambda: EncodedTimestamp(time_ns())
-    )
+    timestamp: EncodedTimestamp = field(default_factory=wall_clock_time)
     data_time: EncodedTimestamp | None = field(default=None, compare=False)
 
 
 @dataclass(frozen=True, kw_only=True)
 class InstrumentRelated:
     """
-    Mixin for event message associated with a specific instrument.
+    Mixin for event messages associated with a specific instrument.
 
-    Should only be used alongside `EventMessageBase` via multiple inheritance.
+    Should only be used alongside
+    [`EventMessageBase`](events.md#tickvise.domain.events.EventMessageBase) via multiple
+    inheritance.
 
     Parameters:
         instrument:
@@ -80,9 +87,11 @@ class InstrumentRelated:
 @dataclass(frozen=True, kw_only=True)
 class OrderRelated:
     """
-    Mixin for event message associated with a specific order via its order ID.
+    Mixin for event messages associated with a specific order via its order ID.
 
-    Should only be used alongside `EventMessageBase` via multiple inheritance.
+    Should only be used alongside
+    [`EventMessageBase`](events.md#tickvise.domain.events.EventMessageBase) via multiple
+    inheritance.
 
     Parameters:
         order_id:
@@ -126,16 +135,37 @@ class DomainEvents:
                 Number of contracts or shares traded during the bar.
             data_source:
                 Origin of the market data (e.g., information about datafeed provider
-                and exchange).
+                    and exchange).
             is_historical:
                 If `True`, this indicates that the bar completed before the system went
                     live (e.g., fetched from a historical datafeed on startup to
                     provide indicators with history to properly warm up) and should not
-                    be traded on (see `StrategyBase`: indicators are updated, but
-                    trading logic is not triggered).
+                    be traded on (see
+                    [`StrategyBase`](../strategies/base.md#tickvise.strategies.base.StrategyBase):
+                    indicators are updated, but trading logic is not triggered).
                 Bars replayed in backtests stand in for live bars and must be set to
                     `False`.
                 Defaults to `False`.
+
+        Example:
+            Where `mnq` is an
+            [`Instrument.Future`](instruments.md#tickvise.domain.instruments.Instrument.Future):
+
+            ```python
+            DomainEvents.NewBar(
+                instrument=mnq,
+                period_start=TIMESTAMP_ENCODING.encode(
+                    Timestamp(datetime(2024, 11, 4, 14, 30, tzinfo=timezone.utc))
+                ),
+                bar_interval=BarInterval(TimeUnit.MINUTE),
+                open=PRICE_ENCODING.encode(Price(20000.25)),
+                high=PRICE_ENCODING.encode(Price(20004.50)),
+                low=PRICE_ENCODING.encode(Price(19998.75)),
+                close=PRICE_ENCODING.encode(Price(20003.00)),
+                volume=Volume(1_250),
+                data_source=DataSource("Databento"),
+            )
+            ```
         """
 
         # fmt: off
@@ -190,9 +220,23 @@ class DomainEvents:
             limit_price:
                 Limit price for the order.
             stop_price:
-                If set, the order becomes a stop-limit order that activates at
-                this price.
-                If not set, order becomes a limit order.
+                If set, the order becomes a stop-limit order that activates at this
+                    price.
+                If not set, the order becomes a limit order.
+
+        Example:
+            Where `mnq` is an
+            [`Instrument.Future`](instruments.md#tickvise.domain.instruments.Instrument.Future):
+
+            ```python
+            DomainEvents.OrderRequest(
+                instrument=mnq,
+                order_id=OrderId(uuid4()),
+                trade_side=TradeSide.BUY,
+                qty=Quantity(2),
+                limit_price=PRICE_ENCODING.encode(Price(19990.00)),
+            )
+            ```
         """
 
         # fmt: off
@@ -200,7 +244,7 @@ class DomainEvents:
         qty:            Quantity
 
         limit_price:    EncodedPrice
-        stop_price:     EncodedPrice | None = None  # becomes stop-limit order if set
+        stop_price:     EncodedPrice | None = None
         # fmt: on
 
     @dataclass(frozen=True, kw_only=True)
@@ -212,7 +256,7 @@ class DomainEvents:
         Implementation Note:
             Order modification is not supported.
             To modify an order, cancel the existing order and submit a new
-            `OrderRequest`.
+            [`OrderRequest`](events.md#tickvise.domain.events.DomainEvents.OrderRequest).
             This significantly reduces the surface area and complexity of the system.
 
         Parameters:
@@ -224,6 +268,16 @@ class DomainEvents:
                 The specific instrument this event relates to.
             order_id:
                 Unique system-internal identifier of the order this event relates to.
+
+        Example:
+            Where `request` is the order request of the order to cancel:
+
+            ```python
+            DomainEvents.CancellationRequest(
+                instrument=request.instrument,
+                order_id=request.order_id,
+            )
+            ```
         """
 
         pass
@@ -257,10 +311,23 @@ class DomainEvents:
             order_id:
                 Unique system-internal identifier of the order this event relates to.
             source_request:
-                The original `OrderRequest` that led to this submission.
+                The original
+                    [`OrderRequest`](events.md#tickvise.domain.events.DomainEvents.OrderRequest)
+                    that led to this submission.
             synthetic:
                 If `True`, this event was emitted on (re-)connect to restore the
-                system's view of working orders already present at the broker.
+                    system's view of working orders already present at the broker.
+
+        Example:
+            Where `request` is the accepted order request:
+
+            ```python
+            DomainEvents.OrderSubmitted(
+                instrument=request.instrument,
+                order_id=request.order_id,
+                source_request=request,
+            )
+            ```
         """
 
         # fmt: off
@@ -283,9 +350,23 @@ class DomainEvents:
             order_id:
                 Unique system-internal identifier of the order this event relates to.
             source_request:
-                The original `OrderRequest` that was rejected.
+                The original
+                    [`OrderRequest`](events.md#tickvise.domain.events.DomainEvents.OrderRequest)
+                    that was rejected.
             reason:
                 Broker-provided explanation for the rejection.
+
+        Example:
+            Where `request` is the rejected order request:
+
+            ```python
+            DomainEvents.OrderRejected(
+                instrument=request.instrument,
+                order_id=request.order_id,
+                source_request=request,
+                reason=Reason("insufficient margin"),
+            )
+            ```
         """
 
         # fmt: off
@@ -308,6 +389,16 @@ class DomainEvents:
                 The specific instrument this event relates to.
             order_id:
                 Unique system-internal identifier of the order this event relates to.
+
+        Example:
+            Where `request` is the order request of the cancelled order:
+
+            ```python
+            DomainEvents.OrderCancelled(
+                instrument=request.instrument,
+                order_id=request.order_id,
+            )
+            ```
         """
 
         pass
@@ -330,6 +421,17 @@ class DomainEvents:
                 Unique system-internal identifier of the order this event relates to.
             reason:
                 Broker-provided explanation for the rejection.
+
+        Example:
+            Where `request` is the order request of the order that stays live:
+
+            ```python
+            DomainEvents.CancellationRejected(
+                instrument=request.instrument,
+                order_id=request.order_id,
+                reason=Reason("order already filled"),
+            )
+            ```
         """
 
         reason: Reason
@@ -377,11 +479,11 @@ class DomainEvents:
                 Unique system-internal identifier of the order this event relates to.
             fill_id:
                 Unique system-internal identifier of this fill; the cost report of the
-                fill refers to it.
+                    fill refers to it.
             broker_fill_id:
                 Identifier of this fill assigned by the broker (e.g., the execution ID
-                of Interactive Brokers), or `None` if the broker reports none (e.g.,
-                for synthetic fills).
+                    of Interactive Brokers), or `None` if the broker reports none (e.g.,
+                    for synthetic fills).
             trade_side:
                 Direction of the fill (buy or sell).
             filled_qty:
@@ -393,12 +495,31 @@ class DomainEvents:
                 Price at which this fill was executed.
             synthetic:
                 If `True`, this event was emitted on (re-)connect to restore the
-                system's view of positions already present at the broker.
+                    system's view of positions already present at the broker.
             signed_position_size:
                 Net position size after this fill, as reported by the broker.
             position_cost_basis:
                 Weighted average fill price of the position after this fill, without
-                costs. `None` if the position is flat.
+                    costs.
+                `None` if the position is flat.
+
+        Example:
+            Where `request` is the order request to buy 2 contracts, filled in full
+            from a flat position:
+
+            ```python
+            DomainEvents.Fill(
+                instrument=request.instrument,
+                order_id=request.order_id,
+                fill_id=FillId(uuid4()),
+                trade_side=request.trade_side,
+                filled_qty=Quantity(2),
+                remaining_qty=Quantity(0),
+                fill_price=PRICE_ENCODING.encode(Price(19990.00)),
+                signed_position_size=SignedPositionSize(2),
+                position_cost_basis=PRICE_ENCODING.encode(Price(19990.00)),
+            )
+            ```
         """
 
         # fmt: off
@@ -443,10 +564,21 @@ class DomainEvents:
                 The specific instrument this event relates to.
             fill_id:
                 Unique system-internal identifier of the fill the costs were charged
-                for.
+                    for.
             cost:
                 Commissions and fees charged for the fill, in the currency of the
-                instrument.
+                    instrument.
+
+        Example:
+            Where `fill` is the fill the costs were charged for:
+
+            ```python
+            DomainEvents.CostReport(
+                instrument=fill.instrument,
+                fill_id=fill.fill_id,
+                cost=MONETARY_AMOUNT_ENCODING.encode(MonetaryAmount(1.24)),
+            )
+            ```
         """
 
         # fmt: off
@@ -469,6 +601,16 @@ class DomainEvents:
                 The specific instrument this event relates to.
             order_id:
                 Unique system-internal identifier of the order this event relates to.
+
+        Example:
+            Where `request` is the order request of the expired order:
+
+            ```python
+            DomainEvents.OrderExpired(
+                instrument=request.instrument,
+                order_id=request.order_id,
+            )
+            ```
         """
 
         pass
@@ -491,6 +633,13 @@ class SystemEvents:
                 Latest bar close the event bus had seen when it published the event.
             reason:
                 Why the system is shutting down.
+
+        Example:
+            ```python
+            SystemEvents.ShutdownDecision(
+                reason=Reason("end of historical data (600 bars emitted)"),
+            )
+            ```
         """
 
         reason: Reason
@@ -508,11 +657,28 @@ class SystemEvents:
             instrument:
                 The specific instrument this event relates to.
             source_bar:
-                The `NewBar` event these readings were computed from.
+                The [`NewBar`](events.md#tickvise.domain.events.DomainEvents.NewBar)
+                    event these readings were computed from.
             readings:
                 Pairs of indicator name and its computed reading.
                 A tuple instead of a `dict`, so that the event stays immutable
                     (`dict(readings)` gives a mapping for lookups).
+
+        Example:
+            Where `bar` is the bar the readings were computed from:
+
+            ```python
+            SystemEvents.IndicatorUpdate(
+                instrument=bar.instrument,
+                source_bar=bar,
+                readings=(
+                    (
+                        IndicatorName("RSI (14, Close)"),
+                        IndicatorReading(IndicatorValue(54.2), is_scaled=False),
+                    ),
+                ),
+            )
+            ```
         """
 
         source_bar: "DomainEvents.NewBar"
