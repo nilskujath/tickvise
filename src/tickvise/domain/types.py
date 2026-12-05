@@ -302,7 +302,7 @@ class BarInterval(NamedTuple):
     """
     Value type that represents a bar aggregation period as a time unit and a multiplier.
 
-    Parameters:
+    Attributes:
         time_unit:
             The time unit of the aggregation period.
         multiplier:
@@ -320,7 +320,7 @@ class IndicatorReading(NamedTuple):
     """
     A single indicator computation result paired with its scale information.
 
-    Parameters:
+    Attributes:
         value:
             The computed indicator value.
         is_scaled:
@@ -349,7 +349,7 @@ class Position(NamedTuple):
     breakeven price rather than the profitability of individual lots (which might be
     important for strategies that work with partial exits).
 
-    Parameters:
+    Attributes:
         size:
             Signed position size; positive for long, negative for short.
         cost_basis:
