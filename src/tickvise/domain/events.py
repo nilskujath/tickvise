@@ -5,12 +5,16 @@ Contains the base event message class, inheritance mixins for instrument- and
 order-related events, and the `DomainEvents` and `SystemEvents` namespace classes
 that group all concrete event message types that are used for communications between
 system components.
+
+`DomainEvents` represent occurrences in the trading domain itself (e.g., market data,
+orders, fills etc.), which exist independently of how the system is built.
+`SystemEvents` represent what the system communicates about itself (e.g., the decision
+to shut down, or indicator readings that a strategy publishes for charting and analysis
+purposes etc.).
 """
 
-# fmt: off
-from dataclasses    import dataclass, field
-from time           import time_ns
-# fmt: on
+from dataclasses import dataclass, field
+from time import time_ns
 
 
 from .instruments import InstrumentBase
@@ -38,15 +42,24 @@ class EventMessageBase:
     """
     Base class for all event messages.
 
-    Each event message carries at least the timestamp of its creation.
+    Each event message carries two timestamps with fixed meanings: `timestamp`, the
+    wall-clock time of its creation, and `data_time`, the bar time frontier at its
+    publication.
 
     Parameters:
-        timestamp: Timestamp of event creation.
+        timestamp:
+            Wall-clock time of event creation.
+        data_time:
+            Latest bar close the event bus had seen when it published the event (for a
+                `NewBar`, its own close); set by the event bus, `None` before the first
+                bar.
+            Not yet set by the event bus, so currently always `None`.
     """
 
     timestamp: EncodedTimestamp = field(
         default_factory=lambda: EncodedTimestamp(time_ns())
     )
+    data_time: EncodedTimestamp | None = field(default=None, compare=False)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -92,7 +105,9 @@ class DomainEvents:
 
         Parameters:
             timestamp:
-                Timestamp of event creation.
+                Wall-clock time of event creation.
+            data_time:
+                Latest bar close the event bus had seen when it published the event.
             instrument:
                 The specific instrument this event relates to.
             period_start:
@@ -161,7 +176,9 @@ class DomainEvents:
 
         Parameters:
             timestamp:
-                Timestamp of event creation.
+                Wall-clock time of event creation.
+            data_time:
+                Latest bar close the event bus had seen when it published the event.
             instrument:
                 The specific instrument this event relates to.
             order_id:
@@ -200,7 +217,9 @@ class DomainEvents:
 
         Parameters:
             timestamp:
-                Timestamp of event creation.
+                Wall-clock time of event creation.
+            data_time:
+                Latest bar close the event bus had seen when it published the event.
             instrument:
                 The specific instrument this event relates to.
             order_id:
@@ -230,7 +249,9 @@ class DomainEvents:
 
         Parameters:
             timestamp:
-                Timestamp of event creation.
+                Wall-clock time of event creation.
+            data_time:
+                Latest bar close the event bus had seen when it published the event.
             instrument:
                 The specific instrument this event relates to.
             order_id:
@@ -254,7 +275,9 @@ class DomainEvents:
 
         Parameters:
             timestamp:
-                Timestamp of event creation.
+                Wall-clock time of event creation.
+            data_time:
+                Latest bar close the event bus had seen when it published the event.
             instrument:
                 The specific instrument this event relates to.
             order_id:
@@ -278,7 +301,9 @@ class DomainEvents:
 
         Parameters:
             timestamp:
-                Timestamp of event creation.
+                Wall-clock time of event creation.
+            data_time:
+                Latest bar close the event bus had seen when it published the event.
             instrument:
                 The specific instrument this event relates to.
             order_id:
@@ -296,7 +321,9 @@ class DomainEvents:
 
         Parameters:
             timestamp:
-                Timestamp of event creation.
+                Wall-clock time of event creation.
+            data_time:
+                Latest bar close the event bus had seen when it published the event.
             instrument:
                 The specific instrument this event relates to.
             order_id:
@@ -341,7 +368,9 @@ class DomainEvents:
 
         Parameters:
             timestamp:
-                Timestamp of event creation.
+                Wall-clock time of event creation.
+            data_time:
+                Latest bar close the event bus had seen when it published the event.
             instrument:
                 The specific instrument this event relates to.
             order_id:
@@ -407,7 +436,9 @@ class DomainEvents:
 
         Parameters:
             timestamp:
-                Timestamp of event creation.
+                Wall-clock time of event creation.
+            data_time:
+                Latest bar close the event bus had seen when it published the event.
             instrument:
                 The specific instrument this event relates to.
             fill_id:
@@ -431,7 +462,9 @@ class DomainEvents:
 
         Parameters:
             timestamp:
-                Timestamp of event creation.
+                Wall-clock time of event creation.
+            data_time:
+                Latest bar close the event bus had seen when it published the event.
             instrument:
                 The specific instrument this event relates to.
             order_id:
@@ -452,8 +485,12 @@ class SystemEvents:
         Event message that represents the decision that the system should shut down.
 
         Parameters:
-            timestamp: Timestamp of event creation.
-            reason: Why the system is shutting down.
+            timestamp:
+                Wall-clock time of event creation.
+            data_time:
+                Latest bar close the event bus had seen when it published the event.
+            reason:
+                Why the system is shutting down.
         """
 
         reason: Reason
@@ -465,7 +502,9 @@ class SystemEvents:
 
         Parameters:
             timestamp:
-                Timestamp of event creation.
+                Wall-clock time of event creation.
+            data_time:
+                Latest bar close the event bus had seen when it published the event.
             instrument:
                 The specific instrument this event relates to.
             source_bar:
