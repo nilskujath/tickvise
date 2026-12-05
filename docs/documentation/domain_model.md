@@ -72,3 +72,26 @@ for futures contracts.
 
 [:material-link-variant: View `tickvise.domain.instruments`
 reference](../reference/domain/instruments.md)
+
+
+## Events
+
+Each kind of event is specified as a frozen dataclass whose fields are elementary
+domain concepts, instruments, and other events.
+The events are grouped into two namespace classes:
+
+* `DomainEvents` for occurrences in trading itself (e.g.,
+[`NewBar`](
+../reference/domain/events.md#tickvise.domain.events.DomainEvents.NewBar) and
+[`Fill`](
+../reference/domain/events.md#tickvise.domain.events.DomainEvents.Fill)).
+* `SystemEvents` for what the system communicates about itself (e.g.,
+[`ShutdownDecision`](
+../reference/domain/events.md#tickvise.domain.events.SystemEvents.ShutdownDecision)).
+
+Every event carries two timestamps: `timestamp`, the wall-clock time of its creation,
+and `data_time`, the close of the latest bar at the time of its publication (not yet
+implemented).
+
+[:material-link-variant: View `tickvise.domain.events`
+reference](../reference/domain/events.md)
