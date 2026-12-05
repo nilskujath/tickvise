@@ -69,11 +69,13 @@ class Instrument:
                     are routed to).
             currency:
                 Currency the equity security is denominated in.
+
+        Attributes:
             multiplier:
                 How much one point of price movement of one share is worth in its
                     currency.
-                Always 1, since the price is quoted per share; not a constructor
-                    parameter.
+                Always 1, since the price is quoted per share; therefore not a
+                    constructor parameter.
 
         Example:
             ```python
