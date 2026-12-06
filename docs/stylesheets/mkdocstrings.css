@@ -107,6 +107,6 @@ Lets long type annotations wrap at their spaces, so that they don't squeeze the
 description column or push the table wider than the page.
 */
 
-.md-typeset .doc-contents td code {
+.md-typeset .doc-contents td code:not(pre > code) {
   white-space: normal;
 }
