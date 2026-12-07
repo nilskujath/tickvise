@@ -1,6 +1,6 @@
-# subscriber.py
+# messaging.py
 
-::: tickvise.messaging.subscriber
+::: tickvise.core.messaging
     options:
       show_root_heading: False
       show_source: true

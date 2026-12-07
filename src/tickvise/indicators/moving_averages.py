@@ -4,9 +4,9 @@
 from collections import defaultdict, deque
 # fmt: on
 
-from ..domain.events import DomainEvents
-from ..domain.instruments import InstrumentBase
-from ..domain.types import BarInterval, IndicatorName, IndicatorValue
+from ..core.events import NewBar
+from ..core.instruments import InstrumentBase
+from ..core.types import BarInterval, IndicatorName, IndicatorValue
 from .base import IndicatorBase
 
 
@@ -53,7 +53,7 @@ class SMA(IndicatorBase):
         """
         return IndicatorName(f"SMA ({self._period}, {self._source.name})")
 
-    def _compute(self, bar: DomainEvents.NewBar) -> IndicatorValue:
+    def _compute(self, bar: NewBar) -> IndicatorValue:
         """
         Implementation of the parent class's `_compute` abstract method.
 

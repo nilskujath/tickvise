@@ -3,16 +3,18 @@ Base class for broker connector components.
 """
 
 from abc import abstractmethod
+from typing import NamedTuple
 
-from ..domain.events import (
+from ..core.events import (
     EventMessageBase,
     InstrumentRelated,
-    DomainEvents,
+    OrderRequest,
+    CancellationRequest,
 )
-from ..domain.instruments import InstrumentBase
-from ..domain.types import Position, EncodedPrice, SignedPositionSize
-from ..messaging.eventbus import EventBus
-from ..messaging.subscriber import ConnectableSubscriberBase
+from ..core.instruments import InstrumentBase
+from ..core.types import SignedPositionSize
+from ..core.encodings import EncodedPrice
+from ..core.messaging import EventBus, ConnectableSubscriberBase
 
 
 class BrokerConnectorBase(ConnectableSubscriberBase):
@@ -53,8 +55,8 @@ class BrokerConnectorBase(ConnectableSubscriberBase):
     """
 
     SUBSCRIBE_TO: tuple[type[EventMessageBase], ...] = (
-        DomainEvents.OrderRequest,
-        DomainEvents.CancellationRequest,
+        OrderRequest,
+        CancellationRequest,
     )
     """
     All broker connectors subscribe to `OrderRequest` and `CancellationRequest` events.
@@ -111,13 +113,13 @@ class BrokerConnectorBase(ConnectableSubscriberBase):
             return
 
         match event_message:
-            case DomainEvents.OrderRequest():
+            case OrderRequest():
                 self._on_order_request(event_message)
-            case DomainEvents.CancellationRequest():
+            case CancellationRequest():
                 self._on_cancellation_request(event_message)
 
     @abstractmethod
-    def _on_order_request(self, event_message: DomainEvents.OrderRequest) -> None:
+    def _on_order_request(self, event_message: OrderRequest) -> None:
         """
         Abstract method that must be implemented by subclasses to handle an incoming
         order request.
@@ -133,9 +135,7 @@ class BrokerConnectorBase(ConnectableSubscriberBase):
         ...
 
     @abstractmethod
-    def _on_cancellation_request(
-        self, event_message: DomainEvents.CancellationRequest
-    ) -> None:
+    def _on_cancellation_request(self, event_message: CancellationRequest) -> None:
         """
         Abstract method that must be implemented by subclasses to handle an incoming
         cancellation request.
@@ -149,6 +149,47 @@ class BrokerConnectorBase(ConnectableSubscriberBase):
                 The cancellation request to process.
         """
         ...
+
+
+class Position(NamedTuple):
+    """
+    A value type that represents a non-flat position.
+
+    The cost basis follows weighted average accounting: each fill's price is weighted
+    by its quantity to produce a single blended entry price for the position.
+    The alternative would have been to use FIFO (first-in-first-out) accounting, where
+    each unit retains its original entry price and partial exits close the oldest units
+    first.
+    Weighted average was chosen because it requires only a single value instead of a
+    queue of individual lots, it matches how most brokers report cost basis,
+    and it is sufficient for strategies that only need to know the aggregate position's
+    breakeven price rather than the profitability of individual lots (which might be
+    important for strategies that work with partial exits).
+
+    Implementation Note:
+        A flat position (no position held) is represented by the absence of an entry,
+        not by a position with a size of 0 in the parts of the system concerned with
+        positions.
+
+        Strategies that require lot-level accounting (e.g., for selective partial exits
+        or FIFO-based PnL attribution) can build their own lot tracking from the
+        individual
+        [`Fill`](../core/events.md#tickvise.core.events.Fill)
+        events they receive.
+
+        However, lot-level state is not restored on reconnect in our system:
+        While broker APIs may offer recent fill history, this history is usually
+        limited in time range and cannot reliably cover positions held across days or
+        weeks.
+        Rather than providing lot-level state that is silently incomplete, the system
+        restores only the aggregate position, which is always correct and complete.
+        Strategies that rely on lot-level tracking should persist and restore
+        that state independently, taking into account that this makes the system more
+        fragile.
+    """
+
+    size: SignedPositionSize
+    cost_basis: EncodedPrice
 
 
 def position_after_fill(

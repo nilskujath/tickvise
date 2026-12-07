@@ -5,9 +5,6 @@ from pathlib import Path
 
 from ruamel.yaml import YAML
 
-SPECIAL_PURPOSE_PACKAGES: set[str] = {"utils", "data", "charting", "analysis"}
-
-
 # ——————————————————————————————————————————————————————————————————————————————————————
 # SETUP
 
@@ -239,16 +236,6 @@ def generate_overview(
 ) -> str:
     """Generate the overview page with navigation cards."""
 
-    main_packages = [
-        m
-        for m in sorted(modules)
-        if m in submodules and m not in SPECIAL_PURPOSE_PACKAGES
-    ]
-    special_packages = [
-        m for m in sorted(modules) if m in submodules and m in SPECIAL_PURPOSE_PACKAGES
-    ]
-    standalone_modules = [m for m in sorted(modules) if m not in submodules]
-
     content = """---
 hide:
 #  - navigation
@@ -257,38 +244,13 @@ hide:
 
 # Package Structure
 
-## Main Namespaces
-
-Namespaces needed for building and operating the trading infrastructure.
-
 <div class="grid cards" markdown>
 
 """
-    for module in main_packages:
+    for module in sorted(modules):
         content += _overview_card(module, submodules, submodule_structure)
 
-    for module in standalone_modules:
-        content += _overview_card(module, submodules, submodule_structure)
-
-    content += "</div>\n\n"
-
-    if special_packages:
-        content += """## Special-Purpose Namespaces 
-
-Namespaces containing internal plumbing that usually does not need to be touched during 
-regular operation as well as some useful tools that might come in handy during the
-strategy development lifecycle. 
-
-<div class="grid cards" markdown>
-
-"""
-        for module in special_packages:
-            content += _overview_card(module, submodules, submodule_structure)
-
-        if len(special_packages) == 1:
-            content += "-   &nbsp;\n    { .card-placeholder }\n\n"
-
-        content += "</div>\n"
+    content += "</div>\n"
 
     return content
 

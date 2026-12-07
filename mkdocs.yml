@@ -34,7 +34,7 @@ copyright: >-
 nav:
 - Home: index.md
 - Documentation:
-  - documentation/domain_model.md
+  - documentation/overview.md
 - Reference:
   - Package Structure: reference/package_structure.md
   - .analysis:
@@ -47,41 +47,25 @@ nav:
     - config.py: reference/charting/config.md
     - price_chart.py: reference/charting/price_chart.md
     - roundtrip_charts.py: reference/charting/roundtrip_charts.md
-  - .data:
-    - databento.py: reference/data/databento.md
+  - .core:
+    - encodings.py: reference/core/encodings.md
+    - events.py: reference/core/events.md
+    - instruments.py: reference/core/instruments.md
+    - messaging.py: reference/core/messaging.md
+    - types.py: reference/core/types.md
   - .datafeeds:
     - base.py: reference/datafeeds/base.md
     - simulated.py: reference/datafeeds/simulated.md
-  - .domain:
-    - encodings.py: reference/domain/encodings.md
-    - events.py: reference/domain/events.md
-    - instruments.py: reference/domain/instruments.md
-    - types.py: reference/domain/types.md
   - .indicators:
     - bar_fields.py: reference/indicators/bar_fields.md
     - base.py: reference/indicators/base.md
     - moving_averages.py: reference/indicators/moving_averages.md
-  - .messaging:
-    - backtest_eventbus.py: reference/messaging/backtest_eventbus.md
-    - eventbus.py: reference/messaging/eventbus.md
-    - subscriber.py: reference/messaging/subscriber.md
   - .recorders:
     - base.py: reference/recorders/base.md
     - pickle_recorder.py: reference/recorders/pickle_recorder.md
   - .strategies:
     - base.py: reference/strategies/base.md
     - example_strategies.py: reference/strategies/example_strategies.md
-  - .utils:
-    - encoding.py: reference/utils/encoding.md
-    - post_init_hook.py: reference/utils/post_init_hook.md
-- Contributing:
-  - CI/CD Workflow: contributing/cicd_workflow.md
-
-
-# ——————————————————————————————————————————————————————————————————————————————————————
-# THEME CONFIG
-
-
 theme:
   name: material
   icon:

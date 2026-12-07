@@ -12,8 +12,8 @@ from pathlib            import Path
 
 
 # fmt: off
-from ..domain.events        import EventMessageBase, DomainEvents, SystemEvents
-from ..messaging.eventbus   import EventBus
+from ..core.events        import EventMessageBase
+from ..core.messaging   import EventBus
 from .base                  import RecorderBase
 # fmt: on
 
@@ -24,15 +24,10 @@ class PickleRecorder(RecorderBase):
     native Python objects.
     """
 
-    SUBSCRIBE_TO = tuple(
-        member
-        for cls in (DomainEvents, SystemEvents)
-        for member in vars(cls).values()
-        if isinstance(member, type) and issubclass(member, EventMessageBase)
-    )
+    SUBSCRIBE_TO = tuple(EventMessageBase.__subclasses__())
     """
-    Subscribe to all existing event messages (that is, all subclasses of the 
-    `DomainEvents` and `SystemEvents` namespace classes).
+    Subscribe to all existing event messages (that is, all subclasses of
+    `EventMessageBase`).
     """
 
     def __init__(self, event_bus: EventBus, output_path: Path) -> None:

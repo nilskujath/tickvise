@@ -1,6 +1,6 @@
-# types.py
+# encodings.py
 
-::: tickvise.domain.types
+::: tickvise.core.encodings
     options:
       show_root_heading: False
       show_source: true

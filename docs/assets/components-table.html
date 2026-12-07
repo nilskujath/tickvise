@@ -1,0 +1,40 @@
+<style>
+.tv-comp{--fg:var(--md-default-fg-color,#1f2328);--fg2:var(--md-default-fg-color--light,#57606a);
+--line:var(--md-default-fg-color--lighter,#afb8c1);--bg:var(--md-default-bg-color,#fff);
+--soft:var(--md-default-fg-color--lightest,#f0f1f2);
+--md:#3d7fd9;--dr:#8e6ad8;--rq:#c9861a;--rs:#3a9a5b;
+width:100%;margin:1.5em 0;
+font-family:var(--md-text-font-family,system-ui),system-ui,sans-serif}
+.tv-comp table.tv-t{display:table;width:100%;border-collapse:collapse;margin:0;font-size:.6rem;border:0;border-radius:0}
+.tv-comp th{color:var(--fg);font-size:.6rem;font-weight:600;text-align:left;padding:.6em .9em}
+.tv-comp th:first-child,.tv-comp td:first-child{padding-left:0}
+.tv-comp td{padding:.55em .9em .75em;vertical-align:top}
+.tv-comp td:first-child{font-weight:600;color:var(--fg);white-space:nowrap;width:1%}
+.tv-comp .grp+.grp{margin-top:.45em}
+.tv-comp .gl{color:var(--fg2);font-size:.5rem;margin-bottom:.25em}
+.tv-comp .pills{display:flex;flex-wrap:wrap;gap:.25em .3em}
+.tv-comp .ev{font-family:var(--md-code-font-family,ui-monospace),ui-monospace,SFMono-Regular,Menlo,monospace;
+font-size:.48rem;color:var(--fg);background:var(--bg);border:1.3px solid;border-radius:999px;
+padding:.05em .6em;line-height:1.5;white-space:nowrap}
+.tv-comp .md{border-color:var(--md)} .tv-comp .dr{border-color:var(--dr)}
+.tv-comp .rq{border-color:var(--rq)} .tv-comp .rs{border-color:var(--rs)}
+.tv-comp .sim{border-style:dashed}
+.tv-comp .vh{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+.tv-comp .all{color:var(--fg);font-size:.52rem} .tv-comp .none{color:var(--fg2)}
+@media (max-width:700px){
+.tv-comp thead{display:none}
+.tv-comp tr,.tv-comp td{display:block;width:auto}
+.tv-comp td:first-child{white-space:normal;width:auto;padding-top:1em;font-size:.7rem}
+.tv-comp td+td{padding-top:.3em;padding-left:0}
+.tv-comp td:nth-child(2)::before{content:"Subscribes to";}
+.tv-comp td:nth-child(3)::before{content:"Publishes";}
+.tv-comp td+td::before{display:block;color:var(--fg);font-size:.6rem;font-weight:600;margin-bottom:.4em}
+}
+</style>
+<div class="tv-comp" role="region" aria-label="Which events each component subscribes to and publishes"><table class="tv-t">
+<thead><tr><th><span class="vh">Component</span></th><th>Subscribes to</th><th>Publishes</th></tr></thead><tbody>
+<tr><td>Datafeed connector</td><td><div class="grp"><div class="gl">Datafeed request events</div><div class="pills"><span class="ev dr">DataStreamRequest</span><span class="ev dr">StopDataStreamRequest</span></div></div></td><td><div class="grp"><div class="gl">Market data events</div><div class="pills"><span class="ev md">NewQuote</span><span class="ev md">NewTrade</span><span class="ev md">NewBar</span></div></div></td></tr>
+<tr><td>Strategy</td><td><div class="grp"><div class="gl">Market data events</div><div class="pills"><span class="ev md">NewQuote</span><span class="ev md">NewTrade</span><span class="ev md">NewBar</span></div></div><div class="grp"><div class="gl">Broker response events</div><div class="pills"><span class="ev rs">OrderSubmitted</span><span class="ev rs">OrderRejected</span><span class="ev rs">OrderCancelled</span><span class="ev rs">CancellationRejected</span><span class="ev rs">Fill</span><span class="ev rs">CostReport</span><span class="ev rs">OrderExpired</span></div></div></td><td><div class="grp"><div class="gl">Datafeed request events</div><div class="pills"><span class="ev dr">DataStreamRequest</span><span class="ev dr">StopDataStreamRequest</span></div></div><div class="grp"><div class="gl">Broker request events</div><div class="pills"><span class="ev rq">OrderRequest</span><span class="ev rq">CancellationRequest</span></div></div></td></tr>
+<tr><td>Broker connector</td><td><div class="grp"><div class="gl">Broker request events</div><div class="pills"><span class="ev rq">OrderRequest</span><span class="ev rq">CancellationRequest</span></div></div><div class="grp"><div class="gl">Market data events (simulated broker connector only)</div><div class="pills"><span class="ev md sim">NewQuote</span><span class="ev md sim">NewTrade</span><span class="ev md sim">NewBar</span></div></div></td><td><div class="grp"><div class="gl">Broker response events</div><div class="pills"><span class="ev rs">OrderSubmitted</span><span class="ev rs">OrderRejected</span><span class="ev rs">OrderCancelled</span><span class="ev rs">CancellationRejected</span><span class="ev rs">Fill</span><span class="ev rs">CostReport</span><span class="ev rs">OrderExpired</span></div></div></td></tr>
+<tr><td>Recorder</td><td><div class="grp"><div class="all">All events</div></div></td><td><div class="grp"><div class="none">—</div></div></td></tr>
+</tbody></table></div>

@@ -7,17 +7,10 @@ from collections import defaultdict, deque
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 
-from ..domain.events import DomainEvents, EventMessageBase, SystemEvents
-from ..domain.instruments import InstrumentBase
-from ..domain.types import (
-    FillId,
-    Quantity,
-    EncodedMonetaryAmount,
-    EncodedPrice,
-    SignedPositionSize,
-    EncodedTimestamp,
-    PositionSide,
-)
+from ..core.events import EventMessageBase, Fill, CostReport, NewBar
+from ..core.instruments import InstrumentBase
+from ..core.types import FillId, Quantity, SignedPositionSize, PositionSide
+from ..core.encodings import EncodedMonetaryAmount, EncodedPrice, EncodedTimestamp
 
 type RoundtripNumber = int
 """
@@ -96,7 +89,7 @@ class Roundtrip:
     side:                   PositionSide
     entry_period_start:     EncodedTimestamp | None
     exit_period_start:      EncodedTimestamp | None
-    fills:                  tuple[DomainEvents.Fill, ...]
+    fills:                  tuple[Fill, ...]
     pnl:                    EncodedMonetaryAmount
     costs:                  EncodedMonetaryAmount
     net_pnl:                EncodedMonetaryAmount
@@ -173,7 +166,7 @@ class _RoundtripInProgress:
     size:                   SignedPositionSize
     cash_flow:              EncodedMonetaryAmount
     max_position:           Quantity
-    fills:                  list[DomainEvents.Fill]
+    fills:                  list[Fill]
     pnl:                    EncodedMonetaryAmount | None = None
     mfe:                    EncodedMonetaryAmount = EncodedMonetaryAmount(0)
     mae:                    EncodedMonetaryAmount = EncodedMonetaryAmount(0)
@@ -294,15 +287,14 @@ def extract_roundtrips(events: Iterable[EventMessageBase]) -> Iterator[Roundtrip
         Each completed roundtrip.
 
     Implementation Note:
-        A fill counts towards the bar of the next indicator update of its instrument: a
-        bar is only completed once its aggregation period has ended, so the fills that
-        happened during the period are recorded before its indicator update.
+        A fill counts towards the next `NewBar` of its instrument: a bar is only
+        completed once its aggregation period has ended, so the fills that happened
+        during the period are recorded before its `NewBar`.
         Timestamps cannot be used instead, since in backtests they are unrelated to the
         bars' aggregation periods.
-        Each instrument is assumed to have indicator updates for a single bar interval
-        and from a single strategy only.
+        Each instrument is assumed to have bars of a single bar interval only.
         In live trading, a fill recorded after its bar has completed but before the
-        bar's indicator update counts towards the previous bar.
+        bar's `NewBar` counts towards the previous bar.
 
         A synthetic fill that opens a roundtrip restores a position whose entry fills
         are not part of the event messages, so the position's cost basis is used as its
@@ -328,7 +320,7 @@ def extract_roundtrips(events: Iterable[EventMessageBase]) -> Iterator[Roundtrip
 
     for event in events:
         match event:
-            case DomainEvents.Fill() as fill:
+            case Fill() as fill:
                 instrument = fill.instrument
                 size_after = fill.signed_position_size
                 open_roundtrip = open_roundtrips.get(instrument)
@@ -381,9 +373,8 @@ def extract_roundtrips(events: Iterable[EventMessageBase]) -> Iterator[Roundtrip
                         fills=[fill],
                     )
 
-            case SystemEvents.IndicatorUpdate() as indicator_update:
-                instrument = indicator_update.instrument
-                bar = indicator_update.source_bar
+            case NewBar() as bar:
+                instrument = bar.instrument
 
                 holding = list(closed_this_bar[instrument])
                 if instrument in open_roundtrips:
@@ -402,7 +393,7 @@ def extract_roundtrips(events: Iterable[EventMessageBase]) -> Iterator[Roundtrip
                     roundtrip.exit_period_start = bar.period_start
                     awaiting_cost_reports[instrument].append(roundtrip)
 
-            case DomainEvents.CostReport() as cost_report:
+            case CostReport() as cost_report:
                 instrument = cost_report.instrument
                 reported_costs[cost_report.fill_id] = cost_report.cost
 

@@ -12,12 +12,17 @@ from matplotlib.figure import Figure
 from matplotlib.ticker import MaxNLocator
 
 from ..analysis.roundtrips import BarCount, Roundtrip
-from ..domain.encodings import MONETARY_AMOUNT_ENCODING
-from ..domain.events import EventMessageBase, InstrumentRelated, SystemEvents
-from ..domain.instruments import InstrumentBase
-from ..domain.types import EncodedMonetaryAmount, EncodedTimestamp
+from ..core.types import IndicatorName
+from ..core.encodings import (
+    MONETARY_AMOUNT_ENCODING,
+    EncodedMonetaryAmount,
+    EncodedTimestamp,
+)
+from ..core.events import EventMessageBase, InstrumentRelated, NewBar
+from ..core.instruments import InstrumentBase
+from ..indicators.base import IndicatorBase
 from .config import ChartConfig
-from .price_chart import generate_price_charts
+from .price_chart import indicator_values, price_charts_from_values
 
 
 def _split_into_bars(
@@ -37,17 +42,18 @@ def _split_into_bars(
 
     Implementation Note:
         The event messages of a bar are those of its instrument recorded after the
-        indicator update of the previous bar, up to and including the bar's own
-        indicator update, as for the extraction of roundtrips.
+        `NewBar` of the previous bar, up to and including the bar's own `NewBar`, as
+        for the extraction of roundtrips.
     """
     current_bar: dict[InstrumentBase, list[EventMessageBase]] = defaultdict(list)
     for event in events:
         if not isinstance(event, InstrumentRelated):
             continue
         current_bar[event.instrument].append(event)
-        if isinstance(event, SystemEvents.IndicatorUpdate):
-            period_start = event.source_bar.period_start
-            yield event.instrument, period_start, current_bar.pop(event.instrument)
+        if isinstance(event, NewBar):
+            yield event.instrument, event.period_start, current_bar.pop(
+                event.instrument
+            )
     for instrument, bar_events in current_bar.items():
         yield instrument, None, bar_events
 
@@ -56,7 +62,10 @@ def _events_around_roundtrips(
     events: Iterable[EventMessageBase],
     roundtrips: Iterable[Roundtrip],
     context_bars: BarCount,
-) -> dict[Roundtrip, list[EventMessageBase]]:
+    indicators: tuple[IndicatorBase, ...] = (),
+) -> tuple[
+    dict[Roundtrip, list[EventMessageBase]], dict[NewBar, dict[IndicatorName, float]]
+]:
     """
     Return the event messages of each roundtrip's instrument from `context_bars` bars
     before its entry bar to `context_bars` bars after its exit bar.
@@ -73,9 +82,13 @@ def _events_around_roundtrips(
         context_bars:
             Number of bars before the entry bar and after the exit bar; fewer at the
                 start and end of the event messages.
+        indicators:
+            Fresh indicators, updated with every bar, so that their values are warmed
+                up when a roundtrip's window starts.
 
     Returns:
-        The event messages around each roundtrip, in the order they were recorded.
+        The event messages around each roundtrip, in the order they were recorded,
+            and the indicator values after each bar in these windows.
 
     Raises:
         ValueError:
@@ -94,15 +107,28 @@ def _events_around_roundtrips(
     open_windows: dict[InstrumentBase, list[Roundtrip]] = defaultdict(list)
     bars_after_exit_left: dict[Roundtrip, BarCount] = {}
     windows: dict[Roundtrip, list[EventMessageBase]] = {}
+    values: dict[NewBar, dict[IndicatorName, float]] = {}
+    recent_values: dict[
+        InstrumentBase, deque[tuple[NewBar, dict[IndicatorName, float]]]
+    ] = defaultdict(lambda: deque(maxlen=context_bars))
 
     for instrument, period_start, bar_events in _split_into_bars(events):
+        # Every bar updates the indicators; values are kept only for windowed bars
+        bar = bar_events[-1] if isinstance(bar_events[-1], NewBar) else None
+        bar_values = indicator_values(bar, indicators) if bar is not None else {}
+
         for roundtrip in starting.pop((instrument, period_start), []):
             windows[roundtrip] = list(chain.from_iterable(recent_bars[instrument]))
+            values.update(recent_values[instrument])
             open_windows[instrument].append(roundtrip)
         recent_bars[instrument].append(bar_events)
+        if bar is not None:
+            recent_values[instrument].append((bar, bar_values))
 
         for roundtrip in open_windows[instrument]:
             windows[roundtrip].extend(bar_events)
+            if bar is not None:
+                values[bar] = bar_values
             if roundtrip.exit_period_start == period_start:
                 bars_after_exit_left[roundtrip] = context_bars
             elif roundtrip in bars_after_exit_left:
@@ -120,7 +146,7 @@ def _events_around_roundtrips(
             f"(period start {period_start}) is not part of the event messages"
         )
 
-    return windows
+    return windows, values
 
 
 def generate_roundtrip_charts(
@@ -128,6 +154,7 @@ def generate_roundtrip_charts(
     roundtrips: Iterable[Roundtrip],
     context_bars: BarCount = 20,
     config: ChartConfig | None = None,
+    indicators: Iterable[IndicatorBase] = (),
 ) -> dict[Roundtrip, Figure]:
     """
     Generate one price chart per roundtrip, from `context_bars` bars before its entry
@@ -159,6 +186,9 @@ def generate_roundtrip_charts(
                 the start and end of the event messages.
         config:
             Chart configuration. If None, all defaults are used.
+        indicators:
+            Fresh (not yet updated) instances of the indicators to draw, computed over
+                all bars of the event messages.
 
     Returns:
         Mapping of each roundtrip to its figure.
@@ -167,9 +197,14 @@ def generate_roundtrip_charts(
         ValueError:
             If the entry bar of a roundtrip is not part of the event messages.
     """
-    windows = _events_around_roundtrips(events, roundtrips, context_bars)
+    indicators = tuple(indicators)
+    windows, values = _events_around_roundtrips(
+        events, roundtrips, context_bars, indicators
+    )
     return {
-        roundtrip: generate_price_charts(window, config)[roundtrip.instrument]
+        roundtrip: price_charts_from_values(window, indicators, values, config)[
+            roundtrip.instrument
+        ]
         for roundtrip, window in windows.items()
     }
 

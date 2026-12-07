@@ -8,24 +8,33 @@ from contextlib import contextmanager
 from uuid import uuid4
 
 
-from ..domain.events import DomainEvents, EventMessageBase, SystemEvents
-from ..domain.instruments import InstrumentBase
-from ..domain.types import (
+from ..core.events import (
+    EventMessageBase,
+    NewBar,
+    OrderRequest,
+    CancellationRequest,
+    OrderSubmitted,
+    OrderRejected,
+    OrderCancelled,
+    CancellationRejected,
+    Fill,
+    OrderExpired,
+    ShutdownDecided,
+)
+from ..core.instruments import InstrumentBase
+from ..core.types import (
     IndicatorName,
-    Position,
     SignedPositionSize,
-    IndicatorReading,
     OrderId,
     Quantity,
-    EncodedPrice,
     Reason,
     TradeSide,
 )
+from ..core.encodings import EncodedPrice
 
 from ..indicators.base import IndicatorBase
 
-from ..messaging.eventbus import EventBus
-from ..messaging.subscriber import SubscriberBase
+from ..core.messaging import EventBus, SubscriberBase
 
 
 class StrategyBase(SubscriberBase):
@@ -50,13 +59,13 @@ class StrategyBase(SubscriberBase):
     """
 
     SUBSCRIBE_TO: tuple[type[EventMessageBase], ...] = (
-        DomainEvents.NewBar,
-        DomainEvents.OrderSubmitted,
-        DomainEvents.OrderRejected,
-        DomainEvents.OrderCancelled,
-        DomainEvents.CancellationRejected,
-        DomainEvents.Fill,
-        DomainEvents.OrderExpired,
+        NewBar,
+        OrderSubmitted,
+        OrderRejected,
+        OrderCancelled,
+        CancellationRejected,
+        Fill,
+        OrderExpired,
     )
 
     def __init__(self, event_bus: EventBus, instruments: set[InstrumentBase]) -> None:
@@ -76,10 +85,10 @@ class StrategyBase(SubscriberBase):
         # fmt: off
         self._instruments:      set[InstrumentBase] = instruments
         self._indicators:       dict[IndicatorName, IndicatorBase] = {}
-        self._pending_orders:   dict[OrderId, DomainEvents.OrderRequest] = {}
-        self._active_orders:    dict[OrderId, DomainEvents.OrderRequest] = {}
-        self._pending_cancels:  dict[OrderId, DomainEvents.CancellationRequest] = {}
-        self._positions:        dict[InstrumentBase, Position] = {}
+        self._pending_orders:   dict[OrderId, OrderRequest] = {}
+        self._active_orders:    dict[OrderId, OrderRequest] = {}
+        self._pending_cancels:  dict[OrderId, CancellationRequest] = {}
+        self._last_fills:       dict[InstrumentBase, Fill] = {}
         # fmt: on
         super().__init__(event_bus)
 
@@ -122,9 +131,11 @@ class StrategyBase(SubscriberBase):
         Returns:
             The net signed position size, or `0` if no position is held.
         """
-        held_position = self._positions.get(instrument or self._current_instrument)
+        last_fill = self._last_fills.get(instrument or self._current_instrument)
         return (
-            held_position.size if held_position is not None else SignedPositionSize(0)
+            last_fill.signed_position_size
+            if last_fill is not None
+            else SignedPositionSize(0)
         )
 
     def cost_basis(
@@ -141,12 +152,12 @@ class StrategyBase(SubscriberBase):
         Returns:
             The cost basis as an `EncodedPrice`, or `None` if no position is held.
         """
-        held_position = self._positions.get(instrument or self._current_instrument)
-        return held_position.cost_basis if held_position is not None else None
+        last_fill = self._last_fills.get(instrument or self._current_instrument)
+        return last_fill.position_cost_basis if last_fill is not None else None
 
     def active_orders(
         self, instrument: InstrumentBase | None = None
-    ) -> list[DomainEvents.OrderRequest]:
+    ) -> list[OrderRequest]:
         """
         Return all orders that have been confirmed by the broker and are currently live
         on the market for the given instrument.
@@ -164,7 +175,7 @@ class StrategyBase(SubscriberBase):
 
     def pending_orders(
         self, instrument: InstrumentBase | None = None
-    ) -> list[DomainEvents.OrderRequest]:
+    ) -> list[OrderRequest]:
         """
         Return all orders that have been submitted to the broker but are not yet
         confirmed or rejected by the broker for the given instrument.
@@ -182,7 +193,7 @@ class StrategyBase(SubscriberBase):
 
     def pending_cancels(
         self, instrument: InstrumentBase | None = None
-    ) -> list[DomainEvents.CancellationRequest]:
+    ) -> list[CancellationRequest]:
         """
         Return all cancellation requests that have been submitted to but are not yet
         confirmed or rejected by the broker for the given instrument.
@@ -231,7 +242,7 @@ class StrategyBase(SubscriberBase):
         Returns:
             The generated order ID, which can be used to track and cancel the order.
         """
-        event = DomainEvents.OrderRequest(
+        event = OrderRequest(
             instrument=instrument or self._current_instrument,
             order_id=(order_id := OrderId(uuid4())),
             trade_side=trade_side,
@@ -261,7 +272,7 @@ class StrategyBase(SubscriberBase):
         Raises:
             KeyError: If `order_id` is not in `_active_orders`.
         """
-        event = DomainEvents.CancellationRequest(
+        event = CancellationRequest(
             instrument=self._active_orders[order_id].instrument,
             order_id=order_id,
         )
@@ -269,7 +280,7 @@ class StrategyBase(SubscriberBase):
         self.emit(event)
 
     @abstractmethod
-    def on_bar(self, event: DomainEvents.NewBar) -> None:
+    def on_bar(self, event: NewBar) -> None:
         """
         Called when a new completed bar is received for an instrument this strategy
         trades.
@@ -306,7 +317,7 @@ class StrategyBase(SubscriberBase):
         """
         if indicator.name in self._indicators:
             self.emit(
-                SystemEvents.ShutdownDecision(
+                ShutdownDecided(
                     reason=Reason(f"duplicate indicator {indicator.name!r}.")
                 )
             )
@@ -315,10 +326,9 @@ class StrategyBase(SubscriberBase):
         self._indicators[indicator.name] = indicator
         return indicator
 
-    def _update_indicators(self, event: DomainEvents.NewBar) -> None:
+    def _update_indicators(self, event: NewBar) -> None:
         """
-        Update all registered indicators with the new bar and emit an `IndicatorUpdate`
-        event with the computed readings.
+        Update all registered indicators with the new bar.
 
         Called before the trading logic so that indicator values are current
         when `on_bar` runs.
@@ -327,20 +337,8 @@ class StrategyBase(SubscriberBase):
             event:
                 The completed bar event to feed into each indicator.
         """
-        readings: dict[IndicatorName, IndicatorReading] = {}
         for indicator in self._indicators.values():
             indicator.update(event)
-            readings[indicator.name] = IndicatorReading(
-                indicator[event.instrument, event.bar_interval, -1],
-                indicator.IS_SCALED,
-            )
-        self.emit(
-            SystemEvents.IndicatorUpdate(
-                instrument=event.instrument,
-                source_bar=event,
-                readings=tuple(readings.items()),
-            )
-        )
 
     def _on_event(self, event_message: EventMessageBase) -> None:
         """
@@ -363,22 +361,22 @@ class StrategyBase(SubscriberBase):
             return
 
         match event_message:
-            case DomainEvents.NewBar():
+            case NewBar():
                 self._on_new_bar(event_message)
-            case DomainEvents.OrderSubmitted():
+            case OrderSubmitted():
                 self._on_order_submitted(event_message)
-            case DomainEvents.OrderRejected():
+            case OrderRejected():
                 self._on_order_rejected(event_message)
-            case DomainEvents.OrderCancelled():
+            case OrderCancelled():
                 self._on_order_cancelled(event_message)
-            case DomainEvents.CancellationRejected():
+            case CancellationRejected():
                 self._on_cancellation_rejected(event_message)
-            case DomainEvents.Fill():
+            case Fill():
                 self._on_fill(event_message)
-            case DomainEvents.OrderExpired():
+            case OrderExpired():
                 self._on_order_expired(event_message)
 
-    def _on_new_bar(self, event: DomainEvents.NewBar) -> None:
+    def _on_new_bar(self, event: NewBar) -> None:
         """
         Handle a `NewBar` event by entering the bar context, updating the associated
         indicators and running the strategy logic implemented via `.on_bar`.
@@ -396,7 +394,7 @@ class StrategyBase(SubscriberBase):
                 return
             self.on_bar(event)
 
-    def _on_order_submitted(self, event: DomainEvents.OrderSubmitted) -> None:
+    def _on_order_submitted(self, event: OrderSubmitted) -> None:
         """
         Handle an `OrderSubmitted` event by promoting the order from `_pending_orders`
         to `_active_orders`.
@@ -414,7 +412,7 @@ class StrategyBase(SubscriberBase):
             return
         self._active_orders[event.order_id] = self._pending_orders.pop(event.order_id)
 
-    def _on_order_rejected(self, event: DomainEvents.OrderRejected) -> None:
+    def _on_order_rejected(self, event: OrderRejected) -> None:
         """
         Handle an `OrderRejected` event by removing the order from `_pending_orders`.
 
@@ -424,7 +422,7 @@ class StrategyBase(SubscriberBase):
         """
         self._pending_orders.pop(event.order_id)
 
-    def _on_order_cancelled(self, event: DomainEvents.OrderCancelled) -> None:
+    def _on_order_cancelled(self, event: OrderCancelled) -> None:
         """
         Handle an `OrderCancelled` event by removing the order from
         `_pending_cancels` and `_active_orders`.
@@ -439,9 +437,7 @@ class StrategyBase(SubscriberBase):
         self._pending_cancels.pop(event.order_id, None)
         self._active_orders.pop(event.order_id)
 
-    def _on_cancellation_rejected(
-        self, event: DomainEvents.CancellationRejected
-    ) -> None:
+    def _on_cancellation_rejected(self, event: CancellationRejected) -> None:
         """
         Handle a `CancellationRejected` event by removing the cancellation request from
         `_pending_cancels`.
@@ -455,7 +451,7 @@ class StrategyBase(SubscriberBase):
         """
         self._pending_cancels.pop(event.order_id, None)
 
-    def _on_fill(self, event: DomainEvents.Fill) -> None:
+    def _on_fill(self, event: Fill) -> None:
         """
         Handle a `Fill` event by updating position state and order tracking.
 
@@ -471,10 +467,7 @@ class StrategyBase(SubscriberBase):
                 The fill confirmation from the broker.
         """
         if event.synthetic:
-            assert event.position_cost_basis is not None
-            self._positions[event.instrument] = Position(
-                event.signed_position_size, event.position_cost_basis
-            )
+            self._last_fills[event.instrument] = event
             return
 
         self._pending_cancels.pop(event.order_id, None)
@@ -483,15 +476,12 @@ class StrategyBase(SubscriberBase):
             self._active_orders.pop(event.order_id)
 
         if event.signed_position_size == 0:
-            self._positions.pop(event.instrument)
+            self._last_fills.pop(event.instrument)
 
         else:
-            assert event.position_cost_basis is not None
-            self._positions[event.instrument] = Position(
-                event.signed_position_size, event.position_cost_basis
-            )
+            self._last_fills[event.instrument] = event
 
-    def _on_order_expired(self, event: DomainEvents.OrderExpired) -> None:
+    def _on_order_expired(self, event: OrderExpired) -> None:
         """
         Handle an `OrderExpired` event by removing the order from `_active_orders`.
 

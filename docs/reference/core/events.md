@@ -1,6 +1,6 @@
-# instruments.py
+# events.py
 
-::: tickvise.domain.instruments
+::: tickvise.core.events
     options:
       show_root_heading: False
       show_source: true

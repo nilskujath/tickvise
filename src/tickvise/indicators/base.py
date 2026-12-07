@@ -8,9 +8,9 @@ from collections    import defaultdict, deque
 from copy           import deepcopy
 # fmt: on
 
-from ..domain.events import DomainEvents
-from ..domain.instruments import InstrumentBase
-from ..domain.types import BarInterval, IndicatorValue, IndicatorName
+from ..core.events import NewBar
+from ..core.instruments import InstrumentBase
+from ..core.types import BarInterval, IndicatorValue, IndicatorName
 
 type MaxHistory = int
 """
@@ -47,7 +47,7 @@ class IndicatorBase(ABC):
 
     Example:
         ```python
-        value = my_sma[instrument, BarInterval(TimeUnit.MINUTE, 5), -1]
+        value = my_sma[instrument, BarInterval(timedelta(minutes=5)), -1]
         ```
 
     Missing or insufficient data (e.g., during warmup) returns `float("nan")`.
@@ -181,7 +181,7 @@ class IndicatorBase(ABC):
 
         return indicator
 
-    def update(self, bar: DomainEvents.NewBar) -> None:
+    def update(self, bar: NewBar) -> None:
         """
         Process a new bar of market data by first updating all input indicators and then
         computing and storing the newly calculated indicator value.
@@ -195,7 +195,7 @@ class IndicatorBase(ABC):
         self._history[(bar.instrument, bar.bar_interval)].append(self._compute(bar))
 
     @abstractmethod
-    def _compute(self, bar: DomainEvents.NewBar) -> IndicatorValue:
+    def _compute(self, bar: NewBar) -> IndicatorValue:
         """
         Abstract method that must be implemented by subclasses to compute the
         indicator's value from a new bar.

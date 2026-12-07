@@ -1,8 +1,8 @@
 """
 Simulated datafeed connector for backtesting.
 
-Drip-feeds `DomainEvents.NewBar` event messages into the system one-by-one from a
-provided `.pkl` file with serialized bar data  (`DomainEvents.NewBar` event messages).
+Drip-feeds `NewBar` event messages into the system one-by-one from a
+provided `.pkl` file with serialized bar data  (`NewBar` event messages).
 """
 
 import pickle
@@ -10,10 +10,11 @@ from dataclasses import replace
 from pathlib import Path
 from time import time_ns
 
-from ..domain.events import SystemEvents
-from ..domain.instruments import InstrumentBase
-from ..domain.types import BarInterval, EncodedTimestamp, Reason
-from ..messaging.backtest_eventbus import BacktestEventBus
+from ..core.events import ShutdownDecided
+from ..core.instruments import InstrumentBase
+from ..core.types import BarInterval, Reason
+from ..core.encodings import EncodedTimestamp
+from ..core.messaging import EventBus
 from .base import DatafeedConnectorBase
 
 
@@ -21,27 +22,25 @@ class SimulatedDatafeedConnector(DatafeedConnectorBase):
     """
     Datafeed connector that replays historical bar data from a pickle file.
 
-    The pickle file must contain a chronological sequence of `DomainEvents.NewBar`
+    The pickle file must contain a chronological sequence of `NewBar`
     objects.
     Only bars whose `(instrument, bar_interval)` pair is in the `data_subscriptions`
     set are emitted.
 
     Warning:
         The pickle file must have been serialized with the same version of the
-        `DomainEvents.NewBar` dataclass that is used now to deserialize it.
+        `NewBar` dataclass that is used now to deserialize it.
         If fields have been added, removed, or renamed since the file was written,
         `pickle.load` will raise an error or silently produce corrupt objects.
         Re-export the historical data after schema changes.
 
     Parameters:
         event_bus:
-            Must be a `BacktestEventBus` instance; the simulated datafeed calls
-            `wait_until_system_idle` after the last bar to drain all pending processing
-            before emitting `ShutdownDecision`.
+            Event bus instance to publish bars through.
         data_subscriptions:
             Set of `(instrument, bar_interval)` pairs to replay.
         path_to_pkl:
-            Path to the pickle file containing serialized `DomainEvents.NewBar` events.
+            Path to the pickle file containing serialized `NewBar` events.
         max_bars:
             Optional cap on the number of bars to emit; `None` replays all bars in the
             `.pkl` file.
@@ -49,19 +48,12 @@ class SimulatedDatafeedConnector(DatafeedConnectorBase):
 
     def __init__(
         self,
-        event_bus: BacktestEventBus,
+        event_bus: EventBus,
         data_subscriptions: set[tuple[InstrumentBase, BarInterval]],
         path_to_pkl: Path,
         max_bars: int | None = None,
     ) -> None:
-        if not isinstance(event_bus, BacktestEventBus):
-            raise TypeError(
-                f"SimulatedDatafeedConnector requires a BacktestEventBus instance, "
-                f"got {type(event_bus).__name__}"
-            )
-
         self._path_to_pkl = path_to_pkl
-        self._backtest_bus = event_bus
         self._max_bars = max_bars
 
         super().__init__(event_bus, data_subscriptions)
@@ -74,29 +66,35 @@ class SimulatedDatafeedConnector(DatafeedConnectorBase):
         replaces the stale serialization timestamp with the current timestamp, and
         emits each matching bar.
 
-        Each `emit` call blocks until the `BacktestEventBus` has completed its
-        two-phase delivery (broker fills, then strategy processing) for that bar.
+        After each `emit`, it waits until the system is idle, so every bar is fully
+        processed before the next one is emitted.
 
         After all bars have been emitted (or `max_bars` is reached), it waits for the
-        system to fully drain and then emits a `ShutdownDecision` to signal the end of
+        system to fully drain and then emits a `ShutdownDecided` to signal the end of
         the backtest.
+
+        If another component publishes a `ShutdownDecided` during the replay (e.g.,
+        after a crash), the replay stops and no further `ShutdownDecided` is emitted.
         """
         bars_emitted = 0
         with open(self._path_to_pkl, "rb") as f:
-            while True:
+            while not self._event_bus.is_shutting_down:
                 try:
                     bar = pickle.load(f)
                 except EOFError:
                     break
                 if (bar.instrument, bar.bar_interval) in self._data_subscriptions:
                     self.emit(replace(bar, timestamp=EncodedTimestamp(time_ns())))
+                    self._event_bus.wait_until_system_idle()
                     bars_emitted += 1
                     if self._max_bars is not None and bars_emitted == self._max_bars:
                         break
 
-        self._backtest_bus.wait_until_system_idle()
+        self._event_bus.wait_until_system_idle()
+        if self._event_bus.is_shutting_down:
+            return
         self.emit(
-            SystemEvents.ShutdownDecision(
+            ShutdownDecided(
                 reason=Reason(f"end of historical data ({bars_emitted} bars emitted)")
             )
         )

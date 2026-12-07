@@ -1,6 +1,6 @@
-# eventbus.py
+# instruments.py
 
-::: tickvise.messaging.eventbus
+::: tickvise.core.instruments
     options:
       show_root_heading: False
       show_source: true

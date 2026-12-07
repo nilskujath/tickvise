@@ -7,14 +7,14 @@ production-ready strategies.
 
 from math import isnan
 
-from ..domain.events import DomainEvents
-from ..domain.instruments import InstrumentBase
-from ..domain.types import Quantity, TradeSide
+from ..core.events import NewBar
+from ..core.instruments import InstrumentBase
+from ..core.types import Quantity, TradeSide
 
 from ..indicators.bar_fields import Close
 from ..indicators.moving_averages import SMA
 
-from ..messaging.eventbus import EventBus
+from ..core.messaging import EventBus
 
 from .base import StrategyBase
 
@@ -66,7 +66,7 @@ class SMACrossover(StrategyBase):
         self._fast_sma = self.register_indicator(SMA(fast_period, Close()))
         self._slow_sma = self.register_indicator(SMA(slow_period, Close()))
 
-    def on_bar(self, event: DomainEvents.NewBar) -> None:
+    def on_bar(self, event: NewBar) -> None:
         """
         Implement the abstract `on_bar` method with the crossover logic.
 

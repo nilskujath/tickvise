@@ -2,11 +2,10 @@
 Base class for datafeed connector components.
 """
 
-from ..domain.events import EventMessageBase
-from ..domain.instruments import InstrumentBase
-from ..domain.types import BarInterval
-from ..messaging.eventbus import EventBus
-from ..messaging.subscriber import ConnectableSubscriberBase
+from ..core.events import EventMessageBase
+from ..core.instruments import InstrumentBase
+from ..core.types import BarInterval
+from ..core.messaging import EventBus, ConnectableSubscriberBase
 
 
 class DatafeedConnectorBase(ConnectableSubscriberBase):
@@ -15,7 +14,7 @@ class DatafeedConnectorBase(ConnectableSubscriberBase):
     and emit `NewBar` events onto the event bus.
 
     Datafeed connectors only emit events and do not consume any domain events.
-    The only event they process is `SystemEvents.ShutdownDecision`, which triggers
+    The only event they process is `ShutdownDecided`, which triggers
     disconnection and shutdown.
 
     Parameters:
@@ -38,6 +37,6 @@ class DatafeedConnectorBase(ConnectableSubscriberBase):
         No-op.
         Datafeed connectors only emit events, they do not consume any domain events.
 
-        `SystemEvents.ShutdownDecision` is handled by the parent class event loop.
+        `ShutdownDecided` is handled by the parent class event loop.
         """
         pass

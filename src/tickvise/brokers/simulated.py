@@ -10,21 +10,104 @@ live broker connector would produce.
 
 from uuid import uuid4
 
-from ..domain.events import DomainEvents, EventMessageBase
-from ..domain.instruments import InstrumentBase
-from ..domain.types import (
-    EncodedMonetaryAmount,
-    EncodedPrice,
-    FillId,
-    OrderId,
-    Position,
-    Quantity,
-    SignedPositionSize,
-    TradeSide,
+from ..core.events import (
+    EventMessageBase,
+    NewBar,
+    OrderRequest,
+    CancellationRequest,
+    OrderSubmitted,
+    OrderCancelled,
+    Fill,
+    CostReport,
 )
-from ..messaging.backtest_eventbus import BacktestEventBus
-from .base import BrokerConnectorBase, position_after_fill
+from ..core.instruments import InstrumentBase
+from ..core.types import FillId, OrderId, Quantity, SignedPositionSize, TradeSide
+from ..core.encodings import EncodedMonetaryAmount, EncodedPrice
+from ..core.messaging import EventBus
+from .base import BrokerConnectorBase, Position, position_after_fill
 from .commissions import CommissionModel
+
+
+class BacktestEventBus(EventBus):
+    """
+    Event bus subclass that implements two-phase `NewBar` delivery for backtesting.
+
+    In live trading, orders get executed as the current period for the observed bar
+    aggregation period unfolds.
+    Because of this, a `NewBar` event message for that bar will be received only after
+    the fills that happened during this bar have been received.
+
+    Backtesting and live trading are treated the same wrt. the way strategy
+    implementations work, as they simply receive the new bar of market data and do what
+    they have to do in terms of sending or cancelling orders with the broker.
+    The difference lies within the simulated broker connection.
+    Since we need to evaluate resting orders against the same `NewBar` event before
+    strategies see it, we need a mechanism that allows the simulated broker component to
+    first process the received market data and only then (after fills have been
+    propagated) the strategy (and other interested components) should see the new bar.
+
+    `NewBar` events are first delivered to broker connectors (to evaluate fills against
+    the bar), then to all remaining subscribers (e.g., strategies, recorders, etc.)
+    after the system has fully drained.
+
+    All non-`NewBar` events are delivered normally via the parent class's non-phased
+    delivery mechanism.
+    """
+
+    def publish(self, event_message: EventMessageBase) -> None:
+        """
+        Override the parent's `publish` to implement two-phase `NewBar` delivery.
+
+        Warning:
+            A `NewBar` must not be published from inside a subscriber's `_on_event`.
+            The idle waits would count the event message being processed as in flight
+            until `_on_event` returns, causing a deadlock.
+
+        Warning:
+            An order submitted in reaction to a fill during Phase 1 will not be
+            evaluated against the same bar.
+            In live trading, such an order would be live for the remainder of the bar
+            and could be filled within it.
+            Our bar-based simulation architecture cannot model this since the intra-bar
+            price sequence is unknown.
+            These kinds of strategies would need to be tested on sub-bar market data.
+
+        Warning:
+            The Phase 2 drain ensures that orders submitted by strategies in response
+            to the bar are resting at the broker before the next bar arrives in the
+            next Phase 1.
+            This is the closest approximation to live trading given bar-level
+            granularity, but may be optimistic for orders intended to fill at the open,
+            where real-world calculation and submission latency could cause the
+            strategy to miss the opening price.
+
+        Parameters:
+            event_message:
+                Event message instance to deliver.
+        """
+        # Regular delivery for all non-`NewBar` event messages
+        if not isinstance(event_message, NewBar):
+            super().publish(event_message)
+            return
+
+        subscribers = list(self._per_eventtype_subscriptions[type(event_message)])
+
+        # Phase 1: broker connectors evaluate fills against the bar.
+        self._deliver(
+            [s for s in subscribers if isinstance(s, BrokerConnectorBase)],
+            event_message,
+        )
+        self.wait_until_system_idle()
+
+        # Phase 2: strategies and recorders see the bar with fills already applied.
+        self._deliver(
+            [s for s in subscribers if not isinstance(s, BrokerConnectorBase)],
+            event_message,
+        )
+
+        # Drain orders strategies submit in response to this bar so they are resting at
+        # the broker before the next bar arrives in Phase 1.
+        self.wait_until_system_idle()
 
 
 class SimulatedBrokerConnector(BrokerConnectorBase):
@@ -48,7 +131,7 @@ class SimulatedBrokerConnector(BrokerConnectorBase):
             Set of instruments managed by this broker connector.
     """
 
-    SUBSCRIBE_TO = BrokerConnectorBase.SUBSCRIBE_TO + (DomainEvents.NewBar,)
+    SUBSCRIBE_TO = BrokerConnectorBase.SUBSCRIBE_TO + (NewBar,)
     """
     Extends the parent's subscriptions with `NewBar` so that resting orders can be
     evaluated against incoming bar data.
@@ -89,8 +172,8 @@ class SimulatedBrokerConnector(BrokerConnectorBase):
         self._commission_model = commission_model or (
             lambda inst, qty, price: EncodedMonetaryAmount(0)
         )
-        self._working_orders:   dict[OrderId, DomainEvents.OrderRequest] = {}
-        self._positions:        dict[InstrumentBase, Position]            = {}
+        self._working_orders:   dict[OrderId, OrderRequest]    = {}
+        self._positions:        dict[InstrumentBase, Position] = {}
         # fmt: on
 
         super().__init__(event_bus, instruments)
@@ -123,12 +206,12 @@ class SimulatedBrokerConnector(BrokerConnectorBase):
                 The incoming event message.
         """
         match event_message:
-            case DomainEvents.NewBar():
+            case NewBar():
                 self._on_bar(event_message)
             case _:
                 super()._on_event(event_message)
 
-    def _on_order_request(self, event_message: DomainEvents.OrderRequest) -> None:
+    def _on_order_request(self, event_message: OrderRequest) -> None:
         """
         Implementation of `BrokerConnectorBase._on_order_request`.
 
@@ -143,16 +226,14 @@ class SimulatedBrokerConnector(BrokerConnectorBase):
         """
         self._working_orders[event_message.order_id] = event_message
         self.emit(
-            DomainEvents.OrderSubmitted(
+            OrderSubmitted(
                 instrument=event_message.instrument,
                 order_id=event_message.order_id,
                 source_request=event_message,
             )
         )
 
-    def _on_cancellation_request(
-        self, event_message: DomainEvents.CancellationRequest
-    ) -> None:
+    def _on_cancellation_request(self, event_message: CancellationRequest) -> None:
         """
         Implementation of `BrokerConnectorBase._on_cancellation_request`.
 
@@ -171,13 +252,13 @@ class SimulatedBrokerConnector(BrokerConnectorBase):
         """
         del self._working_orders[event_message.order_id]
         self.emit(
-            DomainEvents.OrderCancelled(
+            OrderCancelled(
                 instrument=event_message.instrument,
                 order_id=event_message.order_id,
             )
         )
 
-    def _on_bar(self, bar: DomainEvents.NewBar) -> None:
+    def _on_bar(self, bar: NewBar) -> None:
         """
         Evaluate all resting orders for the bar's instrument against the bar's OHLC
         data.
@@ -199,9 +280,7 @@ class SimulatedBrokerConnector(BrokerConnectorBase):
             else:
                 self._try_fill_limit(order, bar)
 
-    def _try_fill_limit(
-        self, order: DomainEvents.OrderRequest, bar: DomainEvents.NewBar
-    ) -> None:
+    def _try_fill_limit(self, order: OrderRequest, bar: NewBar) -> None:
         """
         Attempt to fill a limit order against the bar.
 
@@ -225,9 +304,7 @@ class SimulatedBrokerConnector(BrokerConnectorBase):
         elif order.trade_side is TradeSide.SELL and bar.high > order.limit_price:
             self._fill(order=order, fill_price=max(order.limit_price, bar.open))
 
-    def _try_trigger_stop(
-        self, order: DomainEvents.OrderRequest, bar: DomainEvents.NewBar
-    ) -> None:
+    def _try_trigger_stop(self, order: OrderRequest, bar: NewBar) -> None:
         """
         Check whether a stop-limit order's stop component triggers against the bar,
         and if so, handle the resulting limit order.
@@ -266,7 +343,7 @@ class SimulatedBrokerConnector(BrokerConnectorBase):
         if not stop_triggered:
             return
 
-        limit_order = DomainEvents.OrderRequest(
+        limit_order = OrderRequest(
             instrument=order.instrument,
             order_id=order.order_id,
             trade_side=order.trade_side,
@@ -288,7 +365,7 @@ class SimulatedBrokerConnector(BrokerConnectorBase):
             if fill_price >= order.limit_price:
                 self._fill(order=limit_order, fill_price=fill_price)
 
-    def _fill(self, order: DomainEvents.OrderRequest, fill_price: EncodedPrice) -> None:
+    def _fill(self, order: OrderRequest, fill_price: EncodedPrice) -> None:
         """
         Execute a complete fill for the given order at the given price.
 
@@ -315,7 +392,7 @@ class SimulatedBrokerConnector(BrokerConnectorBase):
         )
 
         self.emit(
-            DomainEvents.Fill(
+            Fill(
                 instrument=order.instrument,
                 order_id=order.order_id,
                 fill_id=fill_id,
@@ -330,8 +407,11 @@ class SimulatedBrokerConnector(BrokerConnectorBase):
             )
         )
         self.emit(
-            DomainEvents.CostReport(
-                instrument=order.instrument, fill_id=fill_id, cost=cost
+            CostReport(
+                instrument=order.instrument,
+                order_id=order.order_id,
+                fill_id=fill_id,
+                cost=cost,
             )
         )
 

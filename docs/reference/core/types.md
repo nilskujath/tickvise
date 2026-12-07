@@ -1,6 +1,6 @@
-# events.py
+# types.py
 
-::: tickvise.domain.events
+::: tickvise.core.types
     options:
       show_root_heading: False
       show_source: true

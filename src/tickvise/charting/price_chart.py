@@ -4,10 +4,10 @@ Generates price charts from event messages (e.g., as recorded by `PickleRecorder
 
 import math
 
-from bisect import bisect_left
 from collections import defaultdict
+from collections.abc import Iterable
 from dataclasses import dataclass
-from datetime import datetime, timezone
+from datetime import timedelta
 from itertools import count
 from typing import Any
 
@@ -17,15 +17,11 @@ from matplotlib.figure import Figure
 from matplotlib.patches import FancyBboxPatch
 from matplotlib.path import Path as MplPath
 
-from ..domain.encodings import PRICE_ENCODING, SCALING_FACTOR
-from ..domain.events import (
-    DomainEvents,
-    EventMessageBase,
-    InstrumentRelated,
-    SystemEvents,
-)
-from ..domain.instruments import InstrumentBase
-from ..domain.types import IndicatorName, TimeUnit, TradeSide
+from ..core.types import IndicatorName, TradeSide
+from ..core.encodings import PRICE_ENCODING, SCALING_FACTOR, TIMESTAMP_ENCODING
+from ..core.events import EventMessageBase, InstrumentRelated, Fill, NewBar
+from ..core.instruments import InstrumentBase
+from ..indicators.base import IndicatorBase
 from .config import (
     POSITION_PANEL_PLOT_GROUP,
     BarStyle,
@@ -45,15 +41,11 @@ Used to convert `EncodedTimestamp` values to matplotlib dates, which count days 
 1970-01-01.
 """
 
-DAYS_PER_TIME_UNIT: dict[TimeUnit, float] = {
-    TimeUnit.SECOND: 1 / 86_400,
-    TimeUnit.MINUTE: 1 / 1_440,
-    TimeUnit.HOUR: 1 / 24,
-}
+ONE_DAY: timedelta = timedelta(days=1)
 """
-Length of each time unit in days, the unit of matplotlib's date axis.
+Length of a day, the unit of matplotlib's date axis.
 
-Used to convert bar intervals to x-axis widths and offsets.
+Bar intervals divided by it give x-axis widths and offsets.
 """
 
 LINESTYLES: dict[PlotStyle, str] = {
@@ -70,7 +62,7 @@ as bars and has no line style).
 PALETTE: list[Color] = list(Color)
 """
 Colors assigned to indicators by default, cycled through in the order of the
-indicators' readings.
+indicators passed to the chart.
 """
 
 BUY_MARKER: MplPath = MplPath(
@@ -119,15 +111,41 @@ class _ResolvedIndicatorPlotConfig:
     hidden: bool
 
 
+def indicator_values(
+    bar: NewBar, indicators: tuple[IndicatorBase, ...]
+) -> dict[IndicatorName, float]:
+    """
+    Update the indicators with the bar and return their decoded values after it.
+
+    Parameters:
+        bar:
+            The bar to feed into the indicators.
+        indicators:
+            The indicators to update.
+
+    Returns:
+        Mapping of each indicator's name to its value (`NaN` during warmup).
+    """
+    values: dict[IndicatorName, float] = {}
+    for indicator in indicators:
+        indicator.update(bar)
+        value = indicator[bar.instrument, bar.bar_interval, -1]
+        values[indicator.name] = (
+            value / SCALING_FACTOR if indicator.IS_SCALED else value
+        )
+    return values
+
+
 def generate_price_charts(
-    events: list[EventMessageBase],
+    events: Iterable[EventMessageBase],
     config: ChartConfig | None = None,
+    indicators: Iterable[IndicatorBase] = (),
 ) -> dict[InstrumentBase, Figure]:
     """
     Generate one price chart per instrument from a list of event messages.
 
     Events are grouped by the instrument they relate to; events not related to an
-    instrument (e.g., `ShutdownDecision`) are ignored.
+    instrument (e.g., `ShutdownDecided`) are ignored.
     Every instrument gets a figure, even one without bars (e.g., with only a fill from
     a position restored on reconnect), so that no instrument activity goes unnoticed.
 
@@ -142,8 +160,8 @@ def generate_price_charts(
     first bar on; the profit and loss shading starts at the first fill, since the
     cost basis before it is unknown.
 
-    Bars and indicator readings are taken from `IndicatorUpdate` events (every `NewBar`
-    produces exactly one); fills and position data are taken from `Fill` events.
+    Bars are taken from `NewBar` events, and indicator values are computed by feeding
+    these bars to `indicators`; fills and position data are taken from `Fill` events.
 
     Indicator plot configs are resolved per instrument (because of the possibility of
     multi-strategy runs): by default, scaled indicators are drawn on the price panel
@@ -157,40 +175,62 @@ def generate_price_charts(
                 a pre-filtered slice of them).
         config:
             Chart configuration. If None, all defaults are used.
+        indicators:
+            Fresh (not yet updated) instances of the indicators to draw (e.g., the same
+                ones the strategy registered: `[SMA(10, Close()), SMA(20, Close())]`).
 
     Returns:
         Mapping of each instrument found in `events` to its figure.
 
     Implementation Note:
-        Event timestamps are wall-clock times, not market times: every event's
-        `timestamp` is set via `time_ns()` when the event is created, and
-        `SimulatedDatafeed` restamps replayed bars the same way.
-        In live trading, both are the same.
-        In a backtest, they are far apart: a bar from March 2025 replayed in October
-        2026 has a `period_start` in March 2025 but a `timestamp` in October 2026.
-
-        The x-axis of the chart is in market time, since bars are drawn at their
-        `period_start`.
-        Fills carry no market time, only their wall-clock `timestamp`, so drawing a
-        fill at its timestamp would place it far away from the bars in a backtest.
-
-        Since all event timestamps come from the same clock and events are created in
-        order, the timestamps still reliably order fills relative to bars.
-        Each fill is therefore assigned to the bar it happened in (the first bar
-        completing at or after the fill) and drawn at that bar's `period_start`.
-        Event timestamps decide which bar a fill belongs to, but are never used as
-        x-positions.
-
-        The only exception are instruments without bars, which have no market time at
-        all.
-        Their fills are drawn at their own timestamps, which is consistent within the
-        figure since everything in it is on the same clock.
+        Each fill is drawn on the bar it happened in, which is the next bar of its
+        instrument in recording order: a bar is only completed once its aggregation
+        period has ended, so the fills that happened during the period are recorded
+        before its `NewBar` (as for the extraction of roundtrips).
+        Timestamps cannot be used instead, since in backtests they are wall-clock times
+        unrelated to the bars' aggregation periods.
+        Instruments without bars have no market time at all, so their fills are drawn
+        at their own timestamps.
 
         Figures are created via `Figure` instead of `pyplot`, so they are not kept
         alive in pyplot's global figure registry, which matters when generating many
         charts (e.g., one per roundtrip).
     """
 
+    indicators = tuple(indicators)
+    events = list(events)
+    values = {
+        event: indicator_values(event, indicators)
+        for event in events
+        if isinstance(event, NewBar)
+    }
+    return price_charts_from_values(events, indicators, values, config)
+
+
+def price_charts_from_values(
+    events: list[EventMessageBase],
+    indicators: tuple[IndicatorBase, ...],
+    values: dict[NewBar, dict[IndicatorName, float]],
+    config: ChartConfig | None = None,
+) -> dict[InstrumentBase, Figure]:
+    """
+    Generate one price chart per instrument (see `generate_price_charts`) from event
+    messages and indicator values computed beforehand (e.g., over more bars than are
+    charted, so that the charted indicators are warmed up).
+
+    Parameters:
+        events:
+            Event messages to chart.
+        indicators:
+            The indicators whose values to draw.
+        values:
+            Values of the indicators after each bar in `events`.
+        config:
+            Chart configuration. If None, all defaults are used.
+
+    Returns:
+        Mapping of each instrument found in `events` to its figure.
+    """
     figures: dict[InstrumentBase, Figure] = {}
     chart_config = config or ChartConfig()
 
@@ -200,13 +240,25 @@ def generate_price_charts(
         defaultdict(lambda: defaultdict(list))
     )
 
+    # Index of the bar each fill happened in: the number of bars of its instrument
+    # recorded before it (see the implementation note of `generate_price_charts`)
+    bars_recorded: dict[InstrumentBase, int] = defaultdict(int)
+    fill_bar_indices: dict[InstrumentBase, list[int]] = defaultdict(list)
+
     for event in events:
         if isinstance(event, InstrumentRelated):
             events_by_instrument_and_type[event.instrument][type(event)].append(event)
+            if isinstance(event, NewBar):
+                bars_recorded[event.instrument] += 1
+            elif isinstance(event, Fill):
+                fill_bar_indices[event.instrument].append(
+                    bars_recorded[event.instrument]
+                )
 
     # ——————————————————————————————————————————————————————————————————————————————————
     # Construct the figure for each instrument
     for instrument, events_by_type_dict in events_by_instrument_and_type.items():
+        bars: list[NewBar] = events_by_type_dict[NewBar]
 
         # ——————————————————————————————————————————————————————————————————————————————
         # Resolve each indicator's plot config (overwrite defaults with user config)
@@ -214,17 +266,12 @@ def generate_price_charts(
         # Defaults: scaled indicators on the price panel, unscaled indicators each on
         # their own panel, solid lines, and colors from the palette; only the fields
         # the user set (not None) override them
-        example_indicator_readings = (
-            dict(events_by_type_dict[SystemEvents.IndicatorUpdate][0].readings)
-            if events_by_type_dict[SystemEvents.IndicatorUpdate]
-            else {}
-        )
         auto_plot_groups = count(1)
         plot_configs: dict[IndicatorName, _ResolvedIndicatorPlotConfig] = {}
-        for i, (name, reading) in enumerate(example_indicator_readings.items()):
-            default_plot_group = 0 if reading.is_scaled else next(auto_plot_groups)
-            user = chart_config.indicators.get(name, IndicatorPlotConfig())
-            plot_configs[name] = _ResolvedIndicatorPlotConfig(
+        for i, indicator in enumerate(indicators if bars else ()):
+            default_plot_group = 0 if indicator.IS_SCALED else next(auto_plot_groups)
+            user = chart_config.indicators.get(indicator.name, IndicatorPlotConfig())
+            plot_configs[indicator.name] = _ResolvedIndicatorPlotConfig(
                 plot_group=(
                     user.plot_group
                     if user.plot_group is not None
@@ -270,15 +317,10 @@ def generate_price_charts(
 
         price_axes = axes_by_plot_group[0]
 
-        for indicator_update in events_by_type_dict[SystemEvents.IndicatorUpdate]:
-            bar = indicator_update.source_bar
-
+        for bar in bars:
             # Matplotlib dates are days since 1970-01-01, like Unix time
             x = bar.period_start / NS_PER_DAY
-            interval_days = (
-                DAYS_PER_TIME_UNIT[bar.bar_interval.time_unit]
-                * bar.bar_interval.multiplier
-            )
+            interval_days = bar.bar_interval / ONE_DAY
             bar_open = PRICE_ENCODING.decode(bar.open)
             bar_high = PRICE_ENCODING.decode(bar.high)
             bar_low = PRICE_ENCODING.decode(bar.low)
@@ -378,33 +420,23 @@ def generate_price_charts(
             # Collect the indicator's values over time (skipping NaNs from warmup)
             indicator_x: list[float] = []
             indicator_y: list[float] = []
-            for indicator_update in events_by_type_dict[SystemEvents.IndicatorUpdate]:
-                reading = dict(indicator_update.readings)[name]
-                if math.isnan(reading.value):
+            for bar in bars:
+                value = values[bar][name]
+                if math.isnan(value):
                     continue
-                indicator_x.append(
-                    indicator_update.source_bar.period_start / NS_PER_DAY
-                )
-                indicator_y.append(
-                    reading.value / SCALING_FACTOR
-                    if reading.is_scaled
-                    else reading.value
-                )
+                indicator_x.append(bar.period_start / NS_PER_DAY)
+                indicator_y.append(value)
 
             indicator_axes = axes_by_plot_group[plot_config.plot_group]
             color = plot_config.color
 
             match plot_config.style:
                 case PlotStyle.HISTOGRAM:
-                    bar_interval = events_by_type_dict[SystemEvents.IndicatorUpdate][
-                        0
-                    ].source_bar.bar_interval
+                    bar_interval = bars[0].bar_interval
                     indicator_axes.bar(
                         indicator_x,
                         indicator_y,
-                        width=DAYS_PER_TIME_UNIT[bar_interval.time_unit]
-                        * bar_interval.multiplier
-                        * 0.8,
+                        width=bar_interval / ONE_DAY * 0.8,
                         color=color,
                         alpha=0.7,
                         label=name,
@@ -430,24 +462,16 @@ def generate_price_charts(
         # Each fill is drawn on the bar it happened in (the first bar completing at or
         # after the fill); fills after the last bar go one interval past it, and fills
         # of instruments without bars are drawn at their own timestamp
-        bar_completion_times: list[int] = [
-            u.timestamp for u in events_by_type_dict[SystemEvents.IndicatorUpdate]
-        ]
         fill_xs: list[float] = []  # x position of each fill, reused for the cost basis
-        for fill in events_by_type_dict[DomainEvents.Fill]:
-            k = bisect_left(bar_completion_times, fill.timestamp)
-            if k < len(bar_completion_times):
+        for fill, k in zip(events_by_type_dict[Fill], fill_bar_indices[instrument]):
+            if k < len(bars):
                 # Fill happened during the k-th bar
-                bar = events_by_type_dict[SystemEvents.IndicatorUpdate][k].source_bar
+                bar = bars[k]
                 x = bar.period_start / NS_PER_DAY
-            elif bar_completion_times:
+            elif bars:
                 # Fill happened after the last bar: draw it one interval past it
-                bar = events_by_type_dict[SystemEvents.IndicatorUpdate][-1].source_bar
-                x = (
-                    bar.period_start / NS_PER_DAY
-                    + DAYS_PER_TIME_UNIT[bar.bar_interval.time_unit]
-                    * bar.bar_interval.multiplier
-                )
+                bar = bars[-1]
+                x = bar.period_start / NS_PER_DAY + bar.bar_interval / ONE_DAY
             else:
                 # No bars (fills-only instrument): only the fill's own time exists
                 x = fill.timestamp / NS_PER_DAY
@@ -475,7 +499,7 @@ def generate_price_charts(
         segment_y: list[float] = []
         segment_is_long = True
 
-        for fill, x in zip(events_by_type_dict[DomainEvents.Fill], fill_xs):
+        for fill, x in zip(events_by_type_dict[Fill], fill_xs):
             is_flat = fill.position_cost_basis is None
             is_flip = not is_flat and (fill.signed_position_size > 0) != segment_is_long
             if segment_y and (is_flat or is_flip):
@@ -490,10 +514,8 @@ def generate_price_charts(
 
         # A position still open at the end of the data runs to the last bar
         if segment_y:
-            if events_by_type_dict[SystemEvents.IndicatorUpdate]:
-                last_bar = events_by_type_dict[SystemEvents.IndicatorUpdate][
-                    -1
-                ].source_bar
+            if bars:
+                last_bar = bars[-1]
                 segment_x.append(max(last_bar.period_start / NS_PER_DAY, segment_x[-1]))
             else:
                 segment_x.append(segment_x[-1])
@@ -502,13 +524,9 @@ def generate_price_charts(
 
         # Shade above and below each segment (extended by half a bar on both ends);
         # the y-limits are fixed first so the shading doesn't stretch the price axis
-        if events_by_type_dict[SystemEvents.IndicatorUpdate]:
-            first_bar = events_by_type_dict[SystemEvents.IndicatorUpdate][0].source_bar
-            half_bar = (
-                DAYS_PER_TIME_UNIT[first_bar.bar_interval.time_unit]
-                * first_bar.bar_interval.multiplier
-                / 2
-            )
+        if bars:
+            first_bar = bars[0]
+            half_bar = first_bar.bar_interval / ONE_DAY / 2
         else:
             half_bar = 0
         y_min, y_max = price_axes.get_ylim()
@@ -546,8 +564,8 @@ def generate_price_charts(
         # The position before the first fill, which is not flat if the events start
         # with a position open (e.g., the events around a roundtrip)
         position_before_first_fill = 0
-        if events_by_type_dict[DomainEvents.Fill]:
-            first_fill = events_by_type_dict[DomainEvents.Fill][0]
+        if events_by_type_dict[Fill]:
+            first_fill = events_by_type_dict[Fill][0]
             position_before_first_fill = first_fill.signed_position_size - (
                 first_fill.filled_qty
                 if first_fill.trade_side is TradeSide.BUY
@@ -556,8 +574,7 @@ def generate_price_charts(
 
         # Position after the last fill of each bar, keyed by bar index
         position_after_bar: dict[int, int] = {}
-        for fill in events_by_type_dict[DomainEvents.Fill]:
-            k = bisect_left(bar_completion_times, fill.timestamp)
+        for fill, k in zip(events_by_type_dict[Fill], fill_bar_indices[instrument]):
             position_after_bar[k] = fill.signed_position_size
 
         # One position bar per bar interval from the first to the last bar; each shows
@@ -565,17 +582,12 @@ def generate_price_charts(
         # the position), and gaps without bars carry the position forward
         position_x: list[float] = []
         position_size: list[int] = []
-        if events_by_type_dict[SystemEvents.IndicatorUpdate]:
-            first_bar = events_by_type_dict[SystemEvents.IndicatorUpdate][0].source_bar
-            last_bar = events_by_type_dict[SystemEvents.IndicatorUpdate][-1].source_bar
-            interval_days = (
-                DAYS_PER_TIME_UNIT[first_bar.bar_interval.time_unit]
-                * first_bar.bar_interval.multiplier
-            )
+        if bars:
+            first_bar, last_bar = bars[0], bars[-1]
+            interval_days = first_bar.bar_interval / ONE_DAY
             interval_ns = round(interval_days * NS_PER_DAY)
             bar_index_by_period_start: dict[int, int] = {
-                u.source_bar.period_start: k
-                for k, u in enumerate(events_by_type_dict[SystemEvents.IndicatorUpdate])
+                bar.period_start: k for k, bar in enumerate(bars)
             }
 
             position = position_before_first_fill
@@ -621,20 +633,17 @@ def generate_price_charts(
         entry_x: float | None = None
         if position_before_first_fill != 0:
             entry_x = fill_xs[0]  # without bars, the first fill is the earliest point
-            if events_by_type_dict[SystemEvents.IndicatorUpdate]:
-                first_update = events_by_type_dict[SystemEvents.IndicatorUpdate][0]
-                entry_x = first_update.source_bar.period_start / NS_PER_DAY
-        for fill, x in zip(events_by_type_dict[DomainEvents.Fill], fill_xs):
+            if bars:
+                entry_x = bars[0].period_start / NS_PER_DAY
+        for fill, x in zip(events_by_type_dict[Fill], fill_xs):
             if fill.position_cost_basis is not None and entry_x is None:
                 entry_x = x
             elif fill.position_cost_basis is None and entry_x is not None:
                 position_spans.append((entry_x, x))
                 entry_x = None
         if entry_x is not None:
-            if events_by_type_dict[SystemEvents.IndicatorUpdate]:
-                last_bar = events_by_type_dict[SystemEvents.IndicatorUpdate][
-                    -1
-                ].source_bar
+            if bars:
+                last_bar = bars[-1]
                 position_spans.append(
                     (entry_x, max(last_bar.period_start / NS_PER_DAY, entry_x))
                 )
@@ -656,13 +665,10 @@ def generate_price_charts(
 
         bottom_axes = axes_by_plot_group[panel_order[-1]]
 
-        if events_by_type_dict[SystemEvents.IndicatorUpdate]:
-            first_bar = events_by_type_dict[SystemEvents.IndicatorUpdate][0].source_bar
-            last_bar = events_by_type_dict[SystemEvents.IndicatorUpdate][-1].source_bar
+        if bars:
+            first_bar, last_bar = bars[0], bars[-1]
             bar_interval = first_bar.bar_interval
-            interval_days = (
-                DAYS_PER_TIME_UNIT[bar_interval.time_unit] * bar_interval.multiplier
-            )
+            interval_days = bar_interval / ONE_DAY
 
             # One bar interval of padding on both sides (on the right, past the last
             # bar or the last fill, whichever is later)
@@ -672,19 +678,22 @@ def generate_price_charts(
             )
 
             tick_locator: mdates.DateLocator
-            match bar_interval.time_unit:
-                case TimeUnit.SECOND:
-                    tick_locator = mdates.SecondLocator(bysecond=range(0, 60, 10))
-                case TimeUnit.MINUTE:
-                    tick_locator = mdates.MinuteLocator(byminute=range(0, 60, 10))
-                case TimeUnit.HOUR:
-                    tick_locator = mdates.HourLocator(byhour=range(0, 24, 8))
-                case _:
-                    raise ValueError(f"unsupported time unit: {bar_interval.time_unit}")
+            if bar_interval < timedelta(minutes=1):
+                tick_locator = mdates.SecondLocator(bysecond=range(0, 60, 10))
+            elif bar_interval < timedelta(hours=1):
+                tick_locator = mdates.MinuteLocator(byminute=range(0, 60, 10))
+            else:
+                tick_locator = mdates.HourLocator(byhour=range(0, 24, 8))
             bottom_axes.xaxis.set_major_locator(tick_locator)
 
             start_ns, end_ns = first_bar.period_start, last_bar.period_start
-            interval_text = f"  {bar_interval.multiplier} {bar_interval.time_unit.name}"
+            seconds = int(bar_interval.total_seconds())
+            if seconds % 3_600 == 0:
+                interval_text = f"  {seconds // 3_600} HOUR"
+            elif seconds % 60 == 0:
+                interval_text = f"  {seconds // 60} MINUTE"
+            else:
+                interval_text = f"  {seconds} SECOND"
         else:
             # No bars: the time range comes from the instrument's own events
             timestamps = [
@@ -692,8 +701,8 @@ def generate_price_charts(
             ]
             start_ns, end_ns = min(timestamps), max(timestamps)
             bottom_axes.set_xlim(
-                start_ns / NS_PER_DAY - DAYS_PER_TIME_UNIT[TimeUnit.MINUTE],
-                end_ns / NS_PER_DAY + DAYS_PER_TIME_UNIT[TimeUnit.MINUTE],
+                start_ns / NS_PER_DAY - timedelta(minutes=1) / ONE_DAY,
+                end_ns / NS_PER_DAY + timedelta(minutes=1) / ONE_DAY,
             )
             interval_text = ""
 
@@ -702,9 +711,7 @@ def generate_price_charts(
 
         # Title: instrument, bar interval, and time range
         start_text, end_text = (
-            datetime.fromtimestamp(ns / 1_000_000_000, tz=timezone.utc).strftime(
-                "%Y-%m-%d %H:%M:%S"
-            )
+            TIMESTAMP_ENCODING.decode(ns).strftime("%Y-%m-%d %H:%M:%S")
             for ns in (start_ns, end_ns)
         )
         figure.suptitle(
