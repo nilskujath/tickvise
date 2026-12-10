@@ -1,4 +1,4 @@
-# simulated.py
+# tickvise.datafeeds.simulated
 
 ::: tickvise.datafeeds.simulated
     options:

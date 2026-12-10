@@ -5,7 +5,7 @@ Configuration types for the charting module.
 from dataclasses import dataclass, field
 from enum import Enum, StrEnum, auto
 
-from ..core.types import IndicatorName
+from ..indicators.base import IndicatorName
 
 type PlotGroup = int
 """

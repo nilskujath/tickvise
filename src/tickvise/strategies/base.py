@@ -23,7 +23,6 @@ from ..core.events import (
 )
 from ..core.instruments import InstrumentBase
 from ..core.types import (
-    IndicatorName,
     SignedPositionSize,
     OrderId,
     Quantity,
@@ -32,7 +31,7 @@ from ..core.types import (
 )
 from ..core.encodings import EncodedPrice
 
-from ..indicators.base import IndicatorBase
+from ..indicators.base import IndicatorBase, IndicatorName
 
 from ..core.messaging import EventBus, SubscriberBase
 

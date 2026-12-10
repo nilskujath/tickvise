@@ -1,10 +1,10 @@
 // Configuration: set to true to have source code admonitions open by default,
 // false to have them closed by default.
-const SOURCE_CODE_OPEN_BY_DEFAULT = true;
+const SOURCE_CODE_OPEN_BY_DEFAULT = false;
 
 // Configuration: set to true to hide the admonition title/summary,
 // false to show the title (e.g., "Source Code filename.py").
-const SOURCE_CODE_HIDE_TITLE = true;
+const SOURCE_CODE_HIDE_TITLE = false;
 
 // Highlight keyword argument names (xxx in xxx=yyy patterns).
 // Finds Name tokens immediately followed by '=' operator (no space) and adds a special class.

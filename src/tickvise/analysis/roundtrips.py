@@ -6,11 +6,27 @@ event messages.
 from collections import defaultdict, deque
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
+from enum import Enum
 
 from ..core.events import EventMessageBase, Fill, CostReport, NewBar
 from ..core.instruments import InstrumentBase
-from ..core.types import FillId, Quantity, SignedPositionSize, PositionSide
+from ..core.types import FillId, Quantity, SignedPositionSize
 from ..core.encodings import EncodedMonetaryAmount, EncodedPrice, EncodedTimestamp
+
+
+class PositionSide(Enum):
+    """
+    Enumeration of the possible sides a position can take.
+
+    A `LONG` position has a positive
+    [`SignedPositionSize`](../core/types.md#tickvise.core.types.SignedPositionSize).
+    A `SHORT` position has a negative
+    [`SignedPositionSize`](../core/types.md#tickvise.core.types.SignedPositionSize).
+    """
+
+    LONG = "LONG"
+    SHORT = "SHORT"
+
 
 type RoundtripNumber = int
 """

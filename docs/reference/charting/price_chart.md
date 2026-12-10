@@ -1,4 +1,4 @@
-# price_chart.py
+# tickvise.charting.price_chart
 
 ::: tickvise.charting.price_chart
     options:

@@ -1,12 +1,9 @@
 """
 Types for concepts of the trading domain.
 
-Concepts represented by a single value are defined as `NewType`s and concepts with a
-closed set of possible values as `Enum`s.
-
-In this way type checkers reject a value of one concept where another is expected (or a
-value in the wrong form), and function signatures and dataclass fields are
-self-documenting.
+`Enum`s define types with a closed set of possible values, `NewType`s define types which
+accept any value of their underlying (aliased) type but keep it semantically distinct
+from other concepts using the same underlying built-in type.
 """
 
 from datetime import date, datetime, timedelta
@@ -14,12 +11,40 @@ from enum import Enum
 from typing import NewType
 from uuid import UUID
 
+
+class TradeSide(Enum):
+    """
+    Possible sides of an order or fill.
+
+    `TradeSide` specifies the direction of change applied to a (net)
+    [`SignedPositionSize`](types.md#tickvise.core.types.SignedPositionSize) from the
+    perspective of the trading account.
+    """
+
+    BUY = "BUY"
+    SELL = "SELL"
+
+
+class AggressorSide(Enum):
+    """
+    Possible sides of the liquidity-taking order for trades on the market.
+
+    Every trade has a buyer and a seller; the aggressor is the one whose incoming order
+    crossed the spread and matched a resting order. `BUY` means an incoming buy order
+    took a resting offer, `SELL` means an incoming sell order hit a resting bid.
+    This is useful information for differentiating buying vs. selling pressure when
+    looking at trades.
+    """
+
+    BUY = "BUY"
+    SELL = "SELL"
+
+
 MonetaryAmount = NewType("MonetaryAmount", float)
 """
-Monetary amount as supplied by users and external APIs.
+Amount of money (e.g., commission, cost, PnL) as supplied by users and external APIs.
 
-The currency is not part of the value and must be known from context (e.g., the
-currency of the instrument the amount relates to).
+Its currency is given by context, e.g., the instrument it belongs to.
 
 Encoded as
 [`EncodedMonetaryAmount`](encodings.md#tickvise.core.encodings.EncodedMonetaryAmount)
@@ -30,9 +55,14 @@ via
 
 Price = NewType("Price", float)
 """
-Price as supplied by users and external APIs.
+Price of an instrument as supplied by users and external APIs.
 
-Encoded as [`EncodedPrice`](encodings.md#tickvise.core.encodings.EncodedPrice) via
+A price is not an amount of money.
+It is instead quoted on the instrument's own scale (e.g., index points for MNQ), and
+the instrument's multiplier states the monetary value of one unit.
+
+Encoded as
+[`EncodedPrice`](encodings.md#tickvise.core.encodings.EncodedPrice) via
 [`PRICE_ENCODING`](encodings.md#tickvise.core.encodings.PRICE_ENCODING).
 """
 
@@ -41,102 +71,127 @@ Timestamp = NewType("Timestamp", datetime)
 """
 Point in time as a timezone-aware `datetime`.
 
-Encoded as
+`datetime` resolves microseconds at most. This suffices for user-facing display and
+input (e.g., replaying bars between two timestamps, stopping trading at a given time in
+a strategy, etc.); internally, timestamps are encoded as
 [`EncodedTimestamp`](encodings.md#tickvise.core.encodings.EncodedTimestamp) via
-[`TIMESTAMP_ENCODING`](encodings.md#tickvise.core.encodings.TIMESTAMP_ENCODING).
+[`TIMESTAMP_ENCODING`](encodings.md#tickvise.core.encodings.TIMESTAMP_ENCODING), which
+keeps nanosecond precision.
+
+??? example
+
+    ```python
+    Timestamp(datetime(2024, 12, 20, 14, 30, 5, 123456, tzinfo=timezone.utc))
+    #                                         s  µs
+    Timestamp(datetime(2024, 12, 20, 8, 30, tzinfo=ZoneInfo("America/Chicago")))
+    ```
 """
 
 
-Multiplier = NewType("Multiplier", int)
+ContractMultiplier = NewType("ContractMultiplier", int)
 """
+Contract point multiplier of an instrument.
+
 How much one point of price movement of one unit of an instrument is worth in the
-instrument's currency (e.g., 2 for MNQ, 50 for ES).
+instrument's currency.
 """
 
 
 BarInterval = NewType("BarInterval", timedelta)
 """
 Length of the aggregation period of a bar.
+
+??? example
+
+    ```python
+    BarInterval(timedelta(minutes=5))
+    ```
 """
 
 
 Quantity = NewType("Quantity", int)
 """
-Unsigned quantity assigned to an order request or fill confirmation.
+Number of contracts or shares of an order request or fill confirmation.
 
-`Quantity` is always a positive value; the direction is conveyed via the
-[`TradeSide`](types.md#tickvise.core.types.TradeSide) enum.
+Always positive; the direction is conveyed by
+[`TradeSide`](types.md#tickvise.core.types.TradeSide).
 """
 
 
 SignedPositionSize = NewType("SignedPositionSize", int)
 """
-Position size represented by a (signed) `int`.
+Net position size of the trading account in an instrument.
 
-Positive sign corresponds to a net long position; negative sign to a net short
-position; zero corresponds to a flattened (no) position.
+Positive for a net long position, negative for a net short position, zero for no
+position.
 """
 
 
 Volume = NewType("Volume", int)
 """
-Number of contracts or shares traded during a bar or other aggregation period.
+Number of contracts or shares traded in the market during an aggregation period.
 """
 
 
 TradeSize = NewType("TradeSize", int)
 """
-Number of contracts or shares exchanged in a single trade.
+Number of contracts or shares exchanged in a single trade in the market.
 """
 
 
 BidSize = NewType("BidSize", int)
 """
-Number of contracts or shares displayed at the best bid, summed over all resting buy
-orders at that price.
+Number of contracts or shares displayed at the best bid.
 
-Hidden quantities (e.g., the undisplayed part of an iceberg order) are not included.
+Summed over all resting buy orders at that price. Hidden quantities (e.g., the
+undisplayed part of an iceberg order) are not included.
 """
 
 
 AskSize = NewType("AskSize", int)
 """
-Number of contracts or shares displayed at the best ask, summed over all resting sell
-orders at that price.
+Number of contracts or shares displayed at the best ask.
 
-Hidden quantities (e.g., the undisplayed part of an iceberg order) are not included.
+Summed over all resting sell orders at that price. Hidden quantities (e.g., the
+undisplayed part of an iceberg order) are not included.
 """
 
 
 BrokerFillId = NewType("BrokerFillId", str)
 """
-Identifier of a fill assigned by the broker (e.g., the execution ID of Interactive
-Brokers), kept for reconciliation with the broker's records.
+Identifier the broker assigns to a fill (e.g., the execution ID of Interactive Brokers).
+
+Kept for reconciliation with the broker's records.
 """
 
 
 Currency = NewType("Currency", str)
 """
-ISO 4217 currency code.
+ISO 4217 currency code (e.g., `"USD"`).
 """
 
 
 DataSource = NewType("DataSource", str)
 """
-Identifier for the origin of market data (e.g., information about datafeed provider
-and exchange).
+Provider that delivered a market data event (e.g., `"DATABENTO"`).
 """
 
 
 Exchange = NewType("Exchange", str)
 """
-Identifier for an exchange or trading venue.
+Identifier for an exchange or trading venue (e.g., `"CME"`).
 """
 
 
 ExpirationDate = NewType("ExpirationDate", date)
 """
-Expiration or last trade date of a derivative contract.
+Last trading day of a derivative contract.
+
+??? example
+
+    ```python
+    ExpirationDate(date(2024, 12, 20))
+    ```
 """
 
 
@@ -154,21 +209,10 @@ Unique system-internal identifier for an order.
 
 Ticker = NewType("Ticker", str)
 """
-Exchange-assigned short code for a tradable instrument.
-"""
+Exchange-assigned short code for a tradable instrument (e.g., `"SPY"`).
 
-
-IndicatorName = NewType("IndicatorName", str)
-"""
-Unique identifier for an indicator instance, ideally including its configuration
-parameters.
-Used as a dictionary key for indicator registration and lookup.
-"""
-
-
-IndicatorValue = NewType("IndicatorValue", float)
-"""
-Scalar result of an indicator computation for a single bar of market data.
+For futures, the ticker is the product root (e.g., `"MNQ"`), not the code of an
+individual contract (e.g., `"MNQZ4"`).
 """
 
 
@@ -176,53 +220,3 @@ Reason = NewType("Reason", str)
 """
 Human-readable explanation for a system action that is delivered via an event message.
 """
-
-
-class TradeSide(Enum):
-    """
-    Enumeration of possible trade directions.
-
-    `TradeSide` specifies the direction of change applied to the (net)
-    [`SignedPositionSize`](types.md#tickvise.core.types.SignedPositionSize) from the
-    perspective of the trading account.
-    """
-
-    BUY = "BUY"
-    SELL = "SELL"
-
-
-class AggressorSide(Enum):
-    """
-    Enumeration of the possible sides of the incoming order that initiated a trade.
-
-    Unlike [`TradeSide`](types.md#tickvise.core.types.TradeSide), `AggressorSide`
-    describes the market, not the trading account.
-    """
-
-    BUY = "BUY"
-    SELL = "SELL"
-
-
-class PositionSide(Enum):
-    """
-    Enumeration of the possible sides (long vs. short) of a position.
-
-    A `LONG` position has a positive
-    [`SignedPositionSize`](types.md#tickvise.core.types.SignedPositionSize).
-
-    A `SHORT` position has a negative
-    [`SignedPositionSize`](types.md#tickvise.core.types.SignedPositionSize).
-    """
-
-    LONG = "LONG"
-    SHORT = "SHORT"
-
-
-class MarketDataType(Enum):
-    """
-    Enumeration of the market data event types a datafeed can stream.
-    """
-
-    BAR = "BAR"
-    TRADE = "TRADE"
-    QUOTE = "QUOTE"

@@ -1,4 +1,4 @@
-# events.py
+# tickvise.core.events
 
 ::: tickvise.core.events
     options:

@@ -1,4 +1,4 @@
-# base.py
+# tickvise.indicators.base
 
 ::: tickvise.indicators.base
     options:

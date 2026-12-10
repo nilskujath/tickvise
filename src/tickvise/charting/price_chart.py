@@ -17,11 +17,11 @@ from matplotlib.figure import Figure
 from matplotlib.patches import FancyBboxPatch
 from matplotlib.path import Path as MplPath
 
-from ..core.types import IndicatorName, TradeSide
+from ..core.types import TradeSide
 from ..core.encodings import PRICE_ENCODING, SCALING_FACTOR, TIMESTAMP_ENCODING
 from ..core.events import EventMessageBase, InstrumentRelated, Fill, NewBar
 from ..core.instruments import InstrumentBase
-from ..indicators.base import IndicatorBase
+from ..indicators.base import IndicatorBase, IndicatorName
 from .config import (
     POSITION_PANEL_PLOT_GROUP,
     BarStyle,

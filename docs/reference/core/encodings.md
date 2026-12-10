@@ -1,4 +1,4 @@
-# encodings.py
+# tickvise.core.encodings
 
 ::: tickvise.core.encodings
     options:

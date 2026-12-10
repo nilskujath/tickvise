@@ -1,4 +1,4 @@
-# bar_fields.py
+# tickvise.indicators.bar_fields
 
 ::: tickvise.indicators.bar_fields
     options:

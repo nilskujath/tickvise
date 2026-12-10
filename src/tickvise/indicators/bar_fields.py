@@ -4,7 +4,7 @@ extracting the corresponding field from a `NewBar` event.
 """
 
 from ..core.events import NewBar
-from ..core.types import IndicatorName, IndicatorValue
+from .base import IndicatorName, IndicatorValue
 from .base import IndicatorBase
 
 

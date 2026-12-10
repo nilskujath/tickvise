@@ -1,4 +1,4 @@
-# instruments.py
+# tickvise.core.instruments
 
 ::: tickvise.core.instruments
     options:

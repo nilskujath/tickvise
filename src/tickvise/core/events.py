@@ -23,7 +23,6 @@ from .types import (
     AskSize,
     AggressorSide,
     Exchange,
-    MarketDataType,
 )
 from .encodings import EncodedTimestamp, EncodedPrice, EncodedMonetaryAmount
 
@@ -206,7 +205,7 @@ class DataStreamRequest(EventMessageBase, InstrumentRelated):
     """
 
     # fmt: off
-    data_type:      MarketDataType
+    data_type:      type[NewBar | NewTrade | NewQuote]
     bar_interval:   BarInterval | None = None
     history_start:  EncodedTimestamp | None = None
     # fmt: on
@@ -222,7 +221,7 @@ class StopDataStreamRequest(EventMessageBase, InstrumentRelated):
     """
 
     # fmt: off
-    data_type:      MarketDataType
+    data_type:      type[NewBar | NewTrade | NewQuote]
     bar_interval:   BarInterval | None = None
     # fmt: on
 

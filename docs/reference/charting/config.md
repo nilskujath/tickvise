@@ -1,4 +1,4 @@
-# config.py
+# tickvise.charting.config
 
 ::: tickvise.charting.config
     options:

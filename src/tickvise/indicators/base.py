@@ -6,11 +6,28 @@ Base class for implementing technical analysis indicators.
 from abc            import ABC, abstractmethod
 from collections    import defaultdict, deque
 from copy           import deepcopy
+from typing         import NewType
 # fmt: on
 
 from ..core.events import NewBar
 from ..core.instruments import InstrumentBase
-from ..core.types import BarInterval, IndicatorValue, IndicatorName
+from ..core.types import BarInterval
+
+IndicatorName = NewType("IndicatorName", str)
+"""
+Unique name of an indicator instance.
+
+Unique identifier for an indicator instance, ideally including its configuration
+parameters.
+Used as a dictionary key for indicator registration and lookup.
+"""
+
+
+IndicatorValue = NewType("IndicatorValue", float)
+"""
+Scalar result of an indicator computation for a single bar of market data.
+"""
+
 
 type MaxHistory = int
 """

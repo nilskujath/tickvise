@@ -1,4 +1,4 @@
-# example_strategies.py
+# tickvise.strategies.example_strategies
 
 ::: tickvise.strategies.example_strategies
     options:

@@ -36,36 +36,36 @@ nav:
 - Documentation:
   - documentation/overview.md
 - Reference:
-  - Package Structure: reference/package_structure.md
-  - .analysis:
-    - roundtrips.py: reference/analysis/roundtrips.md
-  - .brokers:
-    - base.py: reference/brokers/base.md
-    - commissions.py: reference/brokers/commissions.md
-    - simulated.py: reference/brokers/simulated.md
-  - .charting:
-    - config.py: reference/charting/config.md
-    - price_chart.py: reference/charting/price_chart.md
-    - roundtrip_charts.py: reference/charting/roundtrip_charts.md
-  - .core:
-    - encodings.py: reference/core/encodings.md
-    - events.py: reference/core/events.md
-    - instruments.py: reference/core/instruments.md
-    - messaging.py: reference/core/messaging.md
-    - types.py: reference/core/types.md
-  - .datafeeds:
-    - base.py: reference/datafeeds/base.md
-    - simulated.py: reference/datafeeds/simulated.md
-  - .indicators:
-    - bar_fields.py: reference/indicators/bar_fields.md
-    - base.py: reference/indicators/base.md
-    - moving_averages.py: reference/indicators/moving_averages.md
-  - .recorders:
-    - base.py: reference/recorders/base.md
-    - pickle_recorder.py: reference/recorders/pickle_recorder.md
-  - .strategies:
-    - base.py: reference/strategies/base.md
-    - example_strategies.py: reference/strategies/example_strategies.md
+  - Overview: reference/overview.md
+  - analysis:
+    - roundtrips: reference/analysis/roundtrips.md
+  - brokers:
+    - base: reference/brokers/base.md
+    - commissions: reference/brokers/commissions.md
+    - simulated: reference/brokers/simulated.md
+  - charting:
+    - config: reference/charting/config.md
+    - price_chart: reference/charting/price_chart.md
+    - roundtrip_charts: reference/charting/roundtrip_charts.md
+  - core:
+    - encodings: reference/core/encodings.md
+    - events: reference/core/events.md
+    - instruments: reference/core/instruments.md
+    - messaging: reference/core/messaging.md
+    - types: reference/core/types.md
+  - datafeeds:
+    - base: reference/datafeeds/base.md
+    - simulated: reference/datafeeds/simulated.md
+  - indicators:
+    - bar_fields: reference/indicators/bar_fields.md
+    - base: reference/indicators/base.md
+    - moving_averages: reference/indicators/moving_averages.md
+  - recorders:
+    - base: reference/recorders/base.md
+    - pickle_recorder: reference/recorders/pickle_recorder.md
+  - strategies:
+    - base: reference/strategies/base.md
+    - example_strategies: reference/strategies/example_strategies.md
 theme:
   name: material
   icon:
@@ -116,6 +116,9 @@ plugins:
           group_by_category: false    # keeps source order across attributes, classes, functions
           show_if_no_docstring: true  # shows undocumented members
           filters: []                 # shows private _-prefixed members
+          summary: true               # tables of members with their docstrings' first lines
+          show_symbol_type_heading: true  # type badges (class, attr, func...) in headings
+          show_symbol_type_toc: true      # same badges in the table of contents
 
 
 # ——————————————————————————————————————————————————————————————————————————————————————

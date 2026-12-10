@@ -12,7 +12,7 @@ from matplotlib.figure import Figure
 from matplotlib.ticker import MaxNLocator
 
 from ..analysis.roundtrips import BarCount, Roundtrip
-from ..core.types import IndicatorName
+from ..indicators.base import IndicatorName
 from ..core.encodings import (
     MONETARY_AMOUNT_ENCODING,
     EncodedMonetaryAmount,

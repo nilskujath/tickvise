@@ -1,4 +1,4 @@
-# messaging.py
+# tickvise.core.messaging
 
 ::: tickvise.core.messaging
     options:

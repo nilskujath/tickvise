@@ -6,7 +6,8 @@ from collections import defaultdict, deque
 
 from ..core.events import NewBar
 from ..core.instruments import InstrumentBase
-from ..core.types import BarInterval, IndicatorName, IndicatorValue
+from ..core.types import BarInterval
+from .base import IndicatorName, IndicatorValue
 from .base import IndicatorBase
 
 

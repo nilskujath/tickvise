@@ -19,7 +19,7 @@ DOCS_PATH = Path("docs/reference")
 MKDOCS_PATH = Path("mkdocs.yml")
 
 NAV_SECTION = "Reference"
-NAV_OVERVIEW = "Package Structure"
+NAV_OVERVIEW = "Overview"
 
 yaml = YAML()
 yaml.preserve_quotes = True
@@ -30,13 +30,13 @@ yaml.preserve_quotes = True
 
 
 def format_module_title(module_name: str) -> str:
-    """Format module name as a file reference."""
-    return f"{module_name}.py"
+    """Format module name as written in code."""
+    return module_name
 
 
 def format_package_title(package_name: str) -> str:
-    """Format package name as a dotted prefix."""
-    return f".{package_name}"
+    """Format package name as written in code."""
+    return package_name
 
 
 def discover_package_structure(package_dir: Path, module_prefix: str) -> dict:
@@ -116,7 +116,7 @@ def find_first_file_path(structure: dict, prefix: str) -> str | None:
 
 def generate_module_page(module_prefix: str, file_stem: str, file_path: Path) -> str:
     """Generate markdown content for a single module page."""
-    title = format_module_title(file_stem)
+    title = f"{module_prefix}.{file_stem}"
     content = file_path.read_text()
     has_classes_or_functions = "def " in content or "class " in content
 
@@ -242,7 +242,7 @@ hide:
 #  - toc
 ---
 
-# Package Structure
+# Overview
 
 <div class="grid cards" markdown>
 
@@ -309,14 +309,14 @@ def main() -> None:
 
     # Generate overview page
     overview = generate_overview(modules, submodules, submodule_structure)
-    (DOCS_PATH / "package_structure.md").write_text(overview)
+    (DOCS_PATH / "overview.md").write_text(overview)
     logger.info("Generated overview page")
 
     # Update mkdocs.yml navigation (preserves comments and formatting)
     with open(MKDOCS_PATH) as f:
         config = yaml.load(f)
 
-    ref_nav: list = [{NAV_OVERVIEW: "reference/package_structure.md"}]
+    ref_nav: list = [{NAV_OVERVIEW: "reference/overview.md"}]
 
     for module in sorted(modules):
         if module in submodules and submodule_structure.get(module):

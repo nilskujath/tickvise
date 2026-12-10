@@ -1,24 +1,12 @@
 {% extends "_base/class.html.jinja" %}
 
-{% set ns = namespace(is_namespace_class=false, is_enum=false) %}
+{% set ns = namespace(is_enum=false) %}
 
 {% for base in class.bases %}
 {% if "Enum" in base|string %}
 {% set ns.is_enum = true %}
 {% endif %}
 {% endfor %}
-
-{% set ns2 = namespace(has_non_dataclass_children=false, has_children=false) %}
-{% for child_name, child in class.classes.items() %}
-{% set ns2.has_children = true %}
-{% if "dataclass" not in child.labels %}
-{% set ns2.has_non_dataclass_children = true %}
-{% endif %}
-{% endfor %}
-
-{% if ns2.has_children and not ns2.has_non_dataclass_children %}
-{% set ns.is_namespace_class = true %}
-{% endif %}
 
 {% block heading scoped %}
 {#- The stock template shows a generic class's type parameters in its heading only with
@@ -68,29 +56,7 @@
   {% set class_lines = file_lines[class.lineno - 1:ns_src.end] %}
 {% endif %}
 
-{% if ns.is_enum %}
-  {% set ns_src.code = class_lines | join("\n") %}
-{% elif ns.is_namespace_class %}
-  {# Hide source — children are shown individually below #}
-{% else %}
-  {% set ns3 = namespace(has_user_methods=false, first_method_lineno=none) %}
-  {% for func_name, func in class.functions.items() %}
-    {% if func_name not in ("__init__", "__repr__", "__str__", "__eq__", "__hash__", "__post_init__") %}
-      {% set ns3.has_user_methods = true %}
-      {% if ns3.first_method_lineno is none or func.lineno < ns3.first_method_lineno %}
-        {% set ns3.first_method_lineno = func.lineno %}
-      {% endif %}
-    {% endif %}
-  {% endfor %}
-
-  {% if not ns3.has_user_methods %}
-    {% set ns_src.code = class_lines | join("\n") %}
-  {% elif "dataclass" in class.labels %}
-    {#- Dataclass with methods: show the source up to the first method (the field
-        declarations); the methods are rendered individually below -#}
-    {% set ns_src.code = (class_lines[:ns3.first_method_lineno - class.lineno] | join("\n")).rstrip() %}
-  {% endif %}
-{% endif %}
+{% set ns_src.code = class_lines | join("\n") %}
 
 {% if config.show_source and ns_src.code %}
   <details class="mkdocstrings-source">
@@ -101,7 +67,9 @@
 {% endblock source %}
 
 {% block children scoped %}
-{% if not ns.is_enum %}
+{% if ns.is_enum %}
+<p>Members: {% for name, member in class.attributes.items() %}<code>{{ name }} = {{ member.value }}</code>{% if not loop.last %}, {% endif %}{% endfor %}</p>
+{% else %}
 {{ super() }}
 {% endif %}
 {% endblock children %}

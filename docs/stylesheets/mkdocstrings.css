@@ -49,11 +49,6 @@ border colors. Applied via source_display.js.
           mask-image: var(--md-admonition-icon--sourcecode);
 }
 
-/* Hide admonition title on all sourcecode blocks */
-.md-typeset details.sourcecode > summary {
-  display: none;
-}
-
 
 /* —————————————————————————————————————————————————————————————————————————————————————
 DOCSTRING HIDING
@@ -109,4 +104,17 @@ description column or push the table wider than the page.
 
 .md-typeset .doc-contents td code:not(pre > code) {
   white-space: normal;
+}
+
+
+/* —————————————————————————————————————————————————————————————————————————————————————
+EMPTY TYPE COLUMN
+
+Hides the Type column of a table in which no row has a type (e.g., the summary table
+of NewTypes, whose types mkdocstrings doesn't fill in).
+*/
+
+.md-typeset .doc-contents table:has(th:nth-child(3)):not(:has(td:nth-child(2) > *))
+  :is(th, td):nth-child(2) {
+  display: none;
 }

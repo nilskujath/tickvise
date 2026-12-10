@@ -1,4 +1,4 @@
-# base.py
+# tickvise.strategies.base
 
 ::: tickvise.strategies.base
     options:

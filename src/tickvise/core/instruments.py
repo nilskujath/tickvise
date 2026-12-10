@@ -8,7 +8,7 @@ from .types import (
     Ticker,
     Exchange,
     Currency,
-    Multiplier,
+    ContractMultiplier,
     ExpirationDate,
 )
 
@@ -27,7 +27,7 @@ class InstrumentBase:
     ticker:     Ticker
     exchange:   Exchange
     currency:   Currency   = field(compare=False)
-    multiplier: Multiplier = field(compare=False)
+    multiplier: ContractMultiplier = field(compare=False)
     # fmt: on
 
     @property
@@ -60,7 +60,9 @@ class Equity(InstrumentBase):
         ```
     """
 
-    multiplier: Multiplier = field(default=Multiplier(1), init=False, compare=False)
+    multiplier: ContractMultiplier = field(
+        default=ContractMultiplier(1), init=False, compare=False
+    )
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -78,7 +80,7 @@ class Future(InstrumentBase):
             exchange=Exchange("CME"),
             currency=Currency("USD"),
             expiry=ExpirationDate(date(2024, 12, 20)),
-            multiplier=Multiplier(2),
+            multiplier=ContractMultiplier(2),
         )
         ```
     """

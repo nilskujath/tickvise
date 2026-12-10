@@ -1,4 +1,4 @@
-# moving_averages.py
+# tickvise.indicators.moving_averages
 
 ::: tickvise.indicators.moving_averages
     options:

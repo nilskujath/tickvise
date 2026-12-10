@@ -1,4 +1,4 @@
-# pickle_recorder.py
+# tickvise.recorders.pickle_recorder
 
 ::: tickvise.recorders.pickle_recorder
     options:
