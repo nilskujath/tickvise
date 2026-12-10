@@ -5,7 +5,6 @@ Event message definitions for the trading system.
 from dataclasses import dataclass, field
 from time import time_ns
 
-
 from .instruments import InstrumentBase
 from .types import (
     Reason,
@@ -30,19 +29,23 @@ from .encodings import EncodedTimestamp, EncodedPrice, EncodedMonetaryAmount
 @dataclass(frozen=True, kw_only=True)
 class EventMessageBase:
     """
-    Base class for all event messages; carries the wall-clock time of its creation.
+    Base class for all event messages.
     """
 
     timestamp: EncodedTimestamp = field(
         default_factory=lambda: EncodedTimestamp(time_ns())
     )
+    """
+    Wall-clock time at which the event message was created.
+    """
 
 
 @dataclass(frozen=True, kw_only=True)
 class InstrumentRelated:
     """
-    Mixin for event messages about a specific instrument; use alongside
-    `EventMessageBase`.
+    Mixin for event messages about a specific instrument.
+
+    Use alongside `EventMessageBase`.
     """
 
     instrument: InstrumentBase
@@ -51,8 +54,10 @@ class InstrumentRelated:
 @dataclass(frozen=True, kw_only=True)
 class OrderRelated:
     """
-    Mixin for event messages about a specific order, identified by its
-    system-internal order ID (not the broker's); use alongside `EventMessageBase`.
+    Mixin for event messages about a specific order.
+
+    The order is identified by its system-internal order ID (not the broker's); use
+    alongside `EventMessageBase`.
     """
 
     order_id: OrderId
@@ -61,16 +66,14 @@ class OrderRelated:
 @dataclass(frozen=True, kw_only=True)
 class NewBar(EventMessageBase, InstrumentRelated):
     """
-    Event message indicating that a new price bar has completed for the given
-    instrument and bar aggregation interval.
-
-    `is_historical` marks bars that completed before the system went live (e.g.,
-    history for warming up indicators), which must not be traded on; bars replayed in
-    backtests stand in for live bars and are not historical.
+    A new price bar has completed.
     """
 
     # fmt: off
     period_start:   EncodedTimestamp
+    """
+    Start of the bar's aggregation period.
+    """
     bar_interval:   BarInterval
 
     open:           EncodedPrice
@@ -82,81 +85,108 @@ class NewBar(EventMessageBase, InstrumentRelated):
     data_source:    DataSource
 
     is_historical:  bool = False
+    """
+    `True` for bars that completed before the system went live (e.g., history for
+    warming up indicators), which must not be traded on; bars replayed in backtests
+    stand in for live bars and are not marked as historical.
+    """
     # fmt: on
 
 
 @dataclass(frozen=True, kw_only=True)
 class NewTrade(EventMessageBase, InstrumentRelated):
     """
-    Event message indicating that a trade has happened in the given instrument.
-
-    `exchange_time` is the time of the trade as reported by the trading venue.
-    `aggressor_side` and `venue` are `None` when the source doesn't report them (e.g.,
-    auction or off-exchange trades for aggressor side, anonymized consolidated feeds
-    for venue).
-    `is_historical` has the same meaning as for `NewBar`.
+    A trade has happened.
     """
 
     # fmt: off
     exchange_time:  EncodedTimestamp
+    """
+    Time of the trade as reported by the trading venue.
+    """
 
     price:          EncodedPrice
     size:           TradeSize
     aggressor_side: AggressorSide | None = None
+    """
+    Side of the liquidity-taking order; `None` if the source doesn't report it (e.g.,
+    for auction or off-exchange trades).
+    """
     venue:          Exchange | None = None
+    """
+    Venue where the trade happened; `None` if the source doesn't report it (e.g.,
+    anonymized consolidated feeds).
+    """
 
     data_source:    DataSource
 
     is_historical:  bool = False
+    """
+    Same meaning as for [`NewBar`](events.md#tickvise.core.events.NewBar).
+    """
     # fmt: on
 
 
 @dataclass(frozen=True, kw_only=True)
 class NewQuote(EventMessageBase, InstrumentRelated):
     """
-    Event message indicating that the best bid or best ask (price or size) has
-    changed for the given instrument.
+    The best bid or ask (price or size) has changed.
 
     Each quote carries the complete new top of the book (both sides), not only the
     side that changed.
-    A side without resting orders has `None` as its price and size.
-
-    `exchange_time` is the time of the change as reported by the trading venue.
-    `bid_venue` and `ask_venue` are `None` when the source doesn't report them (e.g.,
-    anonymized consolidated feeds) or their side is empty.
-    `is_historical` has the same meaning as for `NewBar`.
     """
 
     # fmt: off
     exchange_time:  EncodedTimestamp
+    """
+    Time of the change as reported by the trading venue.
+    """
 
     bid_price:      EncodedPrice | None
+    """
+    Price of the best bid; `None` if the bid side is empty.
+    """
     bid_size:       BidSize | None
+    """
+    Size of the best bid; `None` if the bid side is empty.
+    """
     bid_venue:      Exchange | None = None
+    """
+    Venue of the best bid; `None` if the source doesn't report it (e.g., anonymized
+    consolidated feeds) or the bid side is empty.
+    """
 
     ask_price:      EncodedPrice | None
+    """
+    Price of the best ask; `None` if the ask side is empty.
+    """
     ask_size:       AskSize | None
+    """
+    Size of the best ask; `None` if the ask side is empty.
+    """
     ask_venue:      Exchange | None = None
+    """
+    Venue of the best ask; `None` if the source doesn't report it (e.g., anonymized
+    consolidated feeds) or the ask side is empty.
+    """
 
     data_source:    DataSource
 
     is_historical:  bool = False
+    """
+    Same meaning as for [`NewBar`](events.md#tickvise.core.events.NewBar).
+    """
     # fmt: on
 
 
 @dataclass(frozen=True, kw_only=True)
 class OrderRequest(EventMessageBase, InstrumentRelated, OrderRelated):
     """
-    Event message indicating that the trading system requests to submit an order
-    for the given instrument.
+    The trading system requests to submit an order.
 
     Only limit and stop-limit orders are supported.
     Market orders and plain stop orders must be expressed as their limit
     counterparts with marketable limit prices.
-
-    A limit order is created when only `limit_price` is set.
-    A stop-limit order is created when both `limit_price` and `stop_price` are set;
-    it activates once the market reaches `stop_price`.
 
     The order ID is not auto-generated at event creation but must be generated by
     the caller.
@@ -173,14 +203,17 @@ class OrderRequest(EventMessageBase, InstrumentRelated, OrderRelated):
 
     limit_price:    EncodedPrice
     stop_price:     EncodedPrice | None = None
+    """
+    If set, the order is a stop-limit order that activates once the market reaches
+    this price; otherwise it is a limit order.
+    """
     # fmt: on
 
 
 @dataclass(frozen=True, kw_only=True)
 class CancellationRequest(EventMessageBase, InstrumentRelated, OrderRelated):
     """
-    Event message indicating that the trading system requests to cancel a
-    previously submitted order.
+    The trading system requests to cancel an order.
 
     Implementation Note:
         Order modification is not supported.
@@ -195,45 +228,50 @@ class CancellationRequest(EventMessageBase, InstrumentRelated, OrderRelated):
 @dataclass(frozen=True, kw_only=True)
 class DataStreamRequest(EventMessageBase, InstrumentRelated):
     """
-    Event message indicating that the trading system requests the datafeed to start
-    streaming the given type of market data for the given instrument.
-
-    `bar_interval` is required for bars and `None` otherwise.
-    If `history_start` is set, the datafeed first streams historical market data from
-    that time onward, then continues seamlessly with live market data; otherwise it
-    streams live market data only.
+    The trading system requests a market data stream for an instrument.
     """
 
     # fmt: off
     data_type:      type[NewBar | NewTrade | NewQuote]
+    """
+    Type of the market data events to stream.
+    """
     bar_interval:   BarInterval | None = None
+    """
+    Interval of the bars; required for bars, `None` otherwise.
+    """
     history_start:  EncodedTimestamp | None = None
+    """
+    If set, the datafeed first streams historical market data from this time onward,
+    then continues seamlessly with live market data; otherwise it streams live market
+    data only.
+    """
     # fmt: on
 
 
 @dataclass(frozen=True, kw_only=True)
 class StopDataStreamRequest(EventMessageBase, InstrumentRelated):
     """
-    Event message indicating that the trading system requests the datafeed to stop
-    streaming the given type of market data for the given instrument.
-
-    `bar_interval` is required for bars and `None` otherwise.
+    The trading system requests to stop a market data stream for an instrument.
     """
 
     # fmt: off
     data_type:      type[NewBar | NewTrade | NewQuote]
+    """
+    Type of the market data events to stop streaming.
+    """
     bar_interval:   BarInterval | None = None
+    """
+    Interval of the bars; required for bars, `None` otherwise.
+    """
     # fmt: on
 
 
 @dataclass(frozen=True, kw_only=True)
 class OrderSubmitted(EventMessageBase, InstrumentRelated, OrderRelated):
     """
-    Event message indicating that an order has been accepted by the broker and is
-    now live on the market.
+    An order has been accepted by the broker and is now live on the market.
 
-    The `synthetic` field is used to indicate whether the event is synthetic (if
-    `True`) or not (if `False`).
     A synthetic `OrderSubmitted` event is emitted by a broker connector component
     on (re-)connect to communicate to the system the working orders that already
     exist for the account (it does not represent an acceptance of an order request
@@ -247,19 +285,29 @@ class OrderSubmitted(EventMessageBase, InstrumentRelated, OrderRelated):
     """
 
     # fmt: off
-    source_request: "OrderRequest"
+    source_request: OrderRequest
+    """
+    The order request that was accepted.
+    """
     synthetic:      bool = False
+    """
+    `True` if the event only restores existing account state on (re-)connect (a
+    working order that already exists), not an acceptance during this run.
+    """
     # fmt: on
 
 
 @dataclass(frozen=True, kw_only=True)
 class OrderRejected(EventMessageBase, InstrumentRelated, OrderRelated):
     """
-    Event message indicating that an order has been rejected by the broker.
+    An order has been rejected by the broker.
     """
 
     # fmt: off
-    source_request: "OrderRequest"
+    source_request: OrderRequest
+    """
+    The order request that was rejected.
+    """
     reason:         Reason
     # fmt: on
 
@@ -267,8 +315,7 @@ class OrderRejected(EventMessageBase, InstrumentRelated, OrderRelated):
 @dataclass(frozen=True, kw_only=True)
 class OrderCancelled(EventMessageBase, InstrumentRelated, OrderRelated):
     """
-    Event message indicating that an order has been cancelled successfully by the
-    broker and is thus no longer live in the market.
+    An order has been cancelled by the broker and is no longer live on the market.
     """
 
     pass
@@ -277,8 +324,8 @@ class OrderCancelled(EventMessageBase, InstrumentRelated, OrderRelated):
 @dataclass(frozen=True, kw_only=True)
 class CancellationRejected(EventMessageBase, InstrumentRelated, OrderRelated):
     """
-    Event message indicating that a cancellation request has been rejected by
-    the broker.
+    A cancellation request has been rejected by the broker.
+
     The order should still be assumed to be live on the market.
     """
 
@@ -288,80 +335,85 @@ class CancellationRejected(EventMessageBase, InstrumentRelated, OrderRelated):
 @dataclass(frozen=True, kw_only=True)
 class Fill(EventMessageBase, InstrumentRelated, OrderRelated):
     """
-    Event message indicating that an order has been (partially or fully) filled.
+    An order has been (partially or fully) filled.
 
-    Each fill carries the post-fill position state (`signed_position_size` and
-    `position_cost_basis`) as determined by the broker connector from the broker's
-    execution reports. This eliminates the need for computing position sizes and
-    cost bases in strategies.
+    There is one fill per execution the broker reports, so an order can produce several
+    fills. Each carries the position after its execution (`signed_position_size` and
+    `position_cost_basis`), as determined by the broker connector from the broker's
+    execution reports.
 
-    The `synthetic` field is used to indicate whether the event is synthetic (if
-    `True`) or not (if `False`).
     A synthetic `Fill` event is emitted by a broker connector component on
     (re-)connect to communicate to the system the position state that already
     exists for the account (it does not represent an actual execution).
-
-    `fill_id` is system-internal (cost reports refer to it); `broker_fill_id` is the
-    broker's own ID, or `None` if it reports none (e.g., for synthetic fills).
-    `remaining_qty` is zero once the order is fully filled, and `position_cost_basis`
-    is `None` while the position is flat.
 
     Implementation Note:
         The mechanism of emitting synthetic events to inform the system of existing
         account state on (re-)connect allows the broker account to be the single
         source of truth (SSOT) for our trading system, which makes a system crash
         easier to recover from.
-
-        The `position_cost_basis` of a fill is the weighted average fill price of
-        the position, without costs, which are reported separately in cost reports.
-        A synthetic fill carries the cost basis as the broker reports it, which may
-        include costs (as the average cost reported by Interactive Brokers does).
-
-        An order that fills at multiple price levels produces multiple `Fill`
-        events, one per partial execution.
-        Each carries the updated aggregate position state after that particular
-        partial fill.
     """
 
     # fmt: off
     fill_id:                FillId
+    """
+    System-internal ID of the fill, which cost reports refer to.
+    """
     broker_fill_id:         BrokerFillId | None = None
+    """
+    The broker's own ID of the fill, or `None` if it reports none (e.g., for synthetic
+    fills).
+    """
     trade_side:             TradeSide
     filled_qty:             Quantity
     remaining_qty:          Quantity
+    """
+    Quantity of the order still unfilled; zero once the order is fully filled.
+    """
     fill_price:             EncodedPrice
 
-    synthetic:              bool = False
-
     signed_position_size:   SignedPositionSize
+    """
+    Position size after this fill.
+    """
     position_cost_basis:    EncodedPrice | None = None
+    """
+    Cost basis of the position after this fill; `None` while the position is flat.
+
+    The cost basis is the weighted average fill price of the position, without costs,
+    which are reported separately in cost reports. A synthetic fill carries the cost
+    basis as the broker reports it, which may include costs (as the average cost
+    reported by Interactive Brokers does).
+    """
+
+    synthetic:              bool = False
+    """
+    `True` if the fill only restores existing account state on (re-)connect; it
+    represents no execution and therefore gets no cost report.
+    """
     # fmt: on
 
 
 @dataclass(frozen=True, kw_only=True)
 class CostReport(EventMessageBase, InstrumentRelated, OrderRelated):
     """
-    Event message reporting the costs (commissions and fees) charged for a fill.
+    The costs (commissions and fees) charged for a fill have been reported.
 
-    A broker connector emits exactly one cost report for every fill that is not
-    synthetic, after the fill, even if no costs were charged (with a cost of zero).
-    Synthetic fills get none, since they do not represent an actual execution.
+    Every fill that is not synthetic gets exactly one cost report, after the fill, even
+    if no costs were charged (with a cost of zero).
+    Synthetic fills get none, since they only restore state: the costs of the
+    executions that built the restored position were charged when those executions
+    happened and are unknown to the system (the broker's cost basis of the position
+    may include them).
 
-    `cost` is in the currency of the instrument.
-
-    Implementation Note:
-        Interactive Brokers reports the costs of an execution separately from the
-        execution itself, and possibly later.
-        A separate event message keeps fills from being held back until their costs
-        are known.
-
-        Brokers refer to fills by their own identifiers (e.g., the commission
-        reports of Interactive Brokers refer to the execution ID), so the broker
-        connector maps them to the system-internal fill ID.
+    Costs are a separate event message because brokers may report them after the
+    execution; fills are therefore never held back until their costs are known.
     """
 
     # fmt: off
     fill_id:    FillId
+    """
+    System-internal ID of the fill whose costs are reported.
+    """
     cost:       EncodedMonetaryAmount
     # fmt: on
 
@@ -369,8 +421,7 @@ class CostReport(EventMessageBase, InstrumentRelated, OrderRelated):
 @dataclass(frozen=True, kw_only=True)
 class OrderExpired(EventMessageBase, InstrumentRelated, OrderRelated):
     """
-    Event message indicating that an order has expired and is no longer live
-    on the market.
+    An order has expired and is no longer live on the market.
     """
 
     pass
@@ -379,7 +430,7 @@ class OrderExpired(EventMessageBase, InstrumentRelated, OrderRelated):
 @dataclass(frozen=True, kw_only=True)
 class ShutdownDecided(EventMessageBase):
     """
-    Event message that represents the decision that the system should shut down.
+    The system has decided to shut down.
     """
 
     reason: Reason

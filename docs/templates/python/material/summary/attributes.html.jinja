@@ -25,6 +25,16 @@
         {% set _ = section.__setattr__("title", title) %}
         {#- An undocumented attribute whose type is a documented object gets the summary of
             that object's docstring as its description -#}
+        {#- Dataclass fields get no section of their own, so the table shows their whole
+            docstring, not only its first line -#}
+        {% if "dataclass" in obj.labels %}
+          {% for item in section.value %}
+            {% set member = obj.members[item.name] if item.name in obj.members else none %}
+            {% if member and member.docstring %}
+              {% set _ = item.__setattr__("description", member.docstring.value) %}
+            {% endif %}
+          {% endfor %}
+        {% endif %}
         {% for item in section.value if not item.description %}
           {% set target = item.annotation.resolved if item.annotation.resolved is defined else none %}
           {% if target and target.docstring %}

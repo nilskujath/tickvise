@@ -153,7 +153,7 @@ Converted to and from a
 
 EncodedTimestamp = NewType("EncodedTimestamp", int)
 """
-Nanoseconds since UTC Unix epoch stored as an `int`.
+Nanoseconds since the Unix epoch, stored as an `int`.
 
 Converted to and from a [`Timestamp`](types.md#tickvise.core.types.Timestamp) via
 [`TIMESTAMP_ENCODING`](encodings.md#tickvise.core.encodings.TIMESTAMP_ENCODING).
