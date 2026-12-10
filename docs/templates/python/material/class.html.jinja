@@ -8,24 +8,6 @@
 {% endif %}
 {% endfor %}
 
-{% block heading scoped %}
-{#- The stock template shows a generic class's type parameters in its heading only with
-    `separate_signature`; they are always shown here, in the syntax of the class statement. -#}
-{%- if class.is_generic and not config.separate_signature and not (config.heading and root) -%}
-  {%- if config.show_symbol_type_heading %}<code class="doc-symbol doc-symbol-heading doc-symbol-class"></code>{% endif -%}
-  <code>{{ class_name }}[
-    {%- for type_parameter in class.type_parameters -%}
-      {{ {"type-var-tuple": "*", "param-spec": "**"}.get(type_parameter.kind.value, "") }}{{ type_parameter.name }}
-      {%- if type_parameter.annotation is not none %}: {{ type_parameter.annotation }}{% endif -%}
-      {%- if type_parameter.default is not none %} = {{ type_parameter.default }}{% endif -%}
-      {%- if not loop.last %}, {% endif -%}
-    {%- endfor -%}
-  ]</code>
-{%- else -%}
-  {{ super() }}
-{%- endif -%}
-{% endblock heading %}
-
 {% block bases scoped %}
 {{ super() }}
 {% if class.keywords and "metaclass" in class.keywords %}
