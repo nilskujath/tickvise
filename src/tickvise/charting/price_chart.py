@@ -715,7 +715,7 @@ def price_charts_from_values(
             for ns in (start_ns, end_ns)
         )
         figure.suptitle(
-            f"{instrument.label}{interval_text}  {start_text} to {end_text}",
+            f"{instrument}{interval_text}  {start_text} to {end_text}",
             fontsize=10,
         )
 

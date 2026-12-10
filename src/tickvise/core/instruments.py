@@ -1,5 +1,5 @@
 """
-Data structures for specifying tradable instruments.
+Dataclasses that represent tradable instruments.
 """
 
 from dataclasses import dataclass, field
@@ -16,25 +16,25 @@ from .types import (
 @dataclass(frozen=True, kw_only=True)
 class InstrumentBase:
     """
-    Base class for all data structures used to specify tradable instruments.
+    Base class for all dataclasses that represent tradable instruments.
 
-    Two specifications are equal (and have the same hash) if their identifying fields
-    are equal. `currency` and `multiplier` are not identifying, since they follow from
-    the instrument, and are therefore excluded from comparison and hashing.
+    Instruments are compared and hashed by their identifying fields only, since they
+    serve as dict keys and set members (e.g., positions per instrument); `currency`
+    and `multiplier` describe an instrument but don't identify it, so they are left out.
     """
 
     # fmt: off
     ticker:     Ticker
     exchange:   Exchange
-    currency:   Currency   = field(compare=False)
+    currency:   Currency           = field(compare=False)
     multiplier: ContractMultiplier = field(compare=False)
     # fmt: on
 
-    @property
-    def label(self) -> str:
+    def __str__(self) -> str:
         """
-        Short human-readable name of the instrument (e.g., for chart titles), made up of
-        its identifying fields; by default, its ticker and exchange.
+        Return the short human-readable name of the instrument (e.g., for chart titles).
+
+        Made up of its identifying fields; by default, its ticker and exchange.
         """
         return f"{self.ticker} {self.exchange}"
 
@@ -42,16 +42,17 @@ class InstrumentBase:
 @dataclass(frozen=True, kw_only=True)
 class Equity(InstrumentBase):
     """
-    An equity instrument (e.g., common stock, preferred stock, ETFs, ADRs, REITs,
-    et cetera).
+    An equity instrument (e.g., a stock, ETF, ADR, or REIT).
 
     `exchange` is the primary exchange the equity security is listed on, not the venue
     orders are routed to.
-    `multiplier` is always 1, since the price is quoted per share, and is therefore not
-    a constructor parameter.
 
-    Example:
+    ??? example
+
         ```python
+        from tickvise.core.instruments import Equity
+        from tickvise.core.types import Currency, Exchange, Ticker
+
         Equity(
             ticker=Ticker("SPY"),
             exchange=Exchange("ARCA"),
@@ -63,6 +64,9 @@ class Equity(InstrumentBase):
     multiplier: ContractMultiplier = field(
         default=ContractMultiplier(1), init=False, compare=False
     )
+    """
+    Always 1, since the price is quoted per share; not a constructor parameter.
+    """
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -73,8 +77,20 @@ class Future(InstrumentBase):
     `ticker` is the short code of the futures product (e.g., `MNQ`), not of a single
     contract; the contract is identified together with `exchange` and `expiry`.
 
-    Example:
+    ??? example
+
         ```python
+        from datetime import date
+
+        from tickvise.core.instruments import Future
+        from tickvise.core.types import (
+            ContractMultiplier,
+            Currency,
+            Exchange,
+            ExpirationDate,
+            Ticker,
+        )
+
         Future(
             ticker=Ticker("MNQ"),
             exchange=Exchange("CME"),
@@ -87,11 +103,11 @@ class Future(InstrumentBase):
 
     expiry: ExpirationDate
 
-    @property
-    def label(self) -> str:
+    def __str__(self) -> str:
         """
-        Short human-readable name of the futures contract (e.g., for chart titles),
-        made up of its identifying fields: its ticker, its exchange, and its
-        expiration date in ISO 8601 format.
+        Return the short human-readable name of the contract (e.g., for chart titles).
+
+        Made up of its identifying fields: its ticker, its exchange, and its expiration
+        date in ISO 8601 format.
         """
-        return f"{super().label} {self.expiry.isoformat()}"
+        return f"{super().__str__()} {self.expiry.isoformat()}"

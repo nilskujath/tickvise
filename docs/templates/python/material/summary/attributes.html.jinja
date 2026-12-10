@@ -23,6 +23,14 @@
     {% with section = attributes | as_attributes_section(check_public=not members_list) %}
       {% if section %}
         {% set _ = section.__setattr__("title", title) %}
+        {#- An undocumented attribute whose type is a documented object gets the summary of
+            that object's docstring as its description -#}
+        {% for item in section.value if not item.description %}
+          {% set target = item.annotation.resolved if item.annotation.resolved is defined else none %}
+          {% if target and target.docstring %}
+            {% set _ = item.__setattr__("description", target.docstring.value.split("\n", 1)[0]) %}
+          {% endif %}
+        {% endfor %}
         {% include "docstring/attributes.html.jinja" with context %}
       {% endif %}
     {% endwith %}
