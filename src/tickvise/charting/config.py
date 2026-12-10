@@ -102,8 +102,8 @@ class IndicatorPlotConfig:
     Parameters:
         plot_group:
             Panel assignment for the indicator (see `PlotGroup`).
-            None keeps the default (scaled indicators on the price panel, unscaled
-                indicators on their own panel each).
+            None keeps the default (price-scale indicators on the price panel, all
+                others on their own panel each).
         style:
             Rendering style for the indicator.
             None keeps the default (`PlotStyle.SOLID`).

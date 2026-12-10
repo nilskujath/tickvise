@@ -70,10 +70,10 @@ class IndicatorBase(ABC):
     Missing or insufficient data (e.g., during warmup) returns `float("nan")`.
     """
 
-    IS_SCALED: bool = True
+    ON_PRICE_SCALE: bool = True
     """
-    `True` if the indicator's output is in the same scale as the price data (e.g., SMA),
-    `False` if it is in an independent scale (e.g., RSI).
+    `True` if the indicator's values are on the same scale as prices (e.g., SMA),
+    `False` if they are on an independent scale (e.g., RSI).
     """
 
     def __init__(self, max_history: MaxHistory = 100) -> None:

@@ -3,6 +3,7 @@ Provides the `Open`, `High`, `Low`, `Close`, and `Volume` indicator classes, eac
 extracting the corresponding field from a `NewBar` event.
 """
 
+from ..core.encodings import PRICE_ENCODING
 from ..core.events import NewBar
 from .base import IndicatorName, IndicatorValue
 from .base import IndicatorBase
@@ -16,7 +17,7 @@ class Open(IndicatorBase):
         return IndicatorName("Open")
 
     def _compute(self, bar: NewBar) -> IndicatorValue:
-        return IndicatorValue(bar.open)
+        return IndicatorValue(PRICE_ENCODING.decode(bar.open))
 
 
 class High(IndicatorBase):
@@ -27,7 +28,7 @@ class High(IndicatorBase):
         return IndicatorName("High")
 
     def _compute(self, bar: NewBar) -> IndicatorValue:
-        return IndicatorValue(bar.high)
+        return IndicatorValue(PRICE_ENCODING.decode(bar.high))
 
 
 class Low(IndicatorBase):
@@ -38,7 +39,7 @@ class Low(IndicatorBase):
         return IndicatorName("Low")
 
     def _compute(self, bar: NewBar) -> IndicatorValue:
-        return IndicatorValue(bar.low)
+        return IndicatorValue(PRICE_ENCODING.decode(bar.low))
 
 
 class Close(IndicatorBase):
@@ -49,13 +50,13 @@ class Close(IndicatorBase):
         return IndicatorName("Close")
 
     def _compute(self, bar: NewBar) -> IndicatorValue:
-        return IndicatorValue(bar.close)
+        return IndicatorValue(PRICE_ENCODING.decode(bar.close))
 
 
 class Volume(IndicatorBase):
     """The volume of each bar."""
 
-    IS_SCALED = False
+    ON_PRICE_SCALE = False
 
     @property
     def name(self) -> IndicatorName:

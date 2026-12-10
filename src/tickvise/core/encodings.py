@@ -5,7 +5,7 @@ the decoded and encoded forms.
 
 from abc import ABC, abstractmethod
 from datetime import datetime, timedelta, timezone
-from typing import Final, NewType
+from typing import Final, NewType, cast
 
 from .types import MonetaryAmount, Price, Timestamp
 
@@ -20,7 +20,7 @@ class EncodingBase[DecodedValueType, EncodedValueType](ABC):
     whereas interpreting the encoded form requires an additional convention that its
     type does not express (e.g., a `datetime` object vs. an integer that is only read
     as a point in time under the convention that it counts the nanoseconds since the
-    UTC Unix epoch).
+    Unix epoch).
 
     Subclasses must ensure that converting a value from either form to the other and
     back gives the same value, up to the precision of the less precise of the two forms.
@@ -54,56 +54,90 @@ class EncodingBase[DecodedValueType, EncodedValueType](ABC):
         ...
 
 
-SCALING_FACTOR: Final[int] = 1_000_000_000
-"""
-Fixed-point scaling factor for `EncodedPrice` and `EncodedMonetaryAmount` values.
+class FixedPointEncoding[DecodedValueType: float, EncodedValueType: int](
+    EncodingBase[DecodedValueType, EncodedValueType]
+):
+    """
+    Encoding of decimal values as integers.
 
-Prices and monetary amounts are stored as integers by multiplying the decimal value by
-this factor.
-Matches Databento's `FIXED_PRICE_SCALE` (1e9).
-"""
+    To encode a value, it is multiplied by `_SCALING_FACTOR` (`1e9`) and rounded to an
+    integer; nine decimal places are kept. To decode, the integer is divided by
+    `_SCALING_FACTOR` again.
+    Integers are used because calculations with them are exact, whereas calculations
+    with floats accumulate small rounding errors.
+    """
+
+    _SCALING_FACTOR: Final[int] = 1_000_000_000
+    """
+    Factor by which decimal values are multiplied to encode them.
+    """
+
+    def encode(self, decoded: DecodedValueType) -> EncodedValueType:
+        """
+        Return the value multiplied by `_SCALING_FACTOR`, rounded to an integer.
+        """
+        return cast(EncodedValueType, round(decoded * self._SCALING_FACTOR))
+
+    def decode(self, encoded: EncodedValueType) -> DecodedValueType:
+        """
+        Return the encoded value divided by `_SCALING_FACTOR`.
+        """
+        return cast(DecodedValueType, encoded / self._SCALING_FACTOR)
+
+
+class TimestampEncoding[DecodedValueType: datetime, EncodedValueType: int](
+    EncodingBase[DecodedValueType, EncodedValueType]
+):
+    """
+    Encoding of points in time as integers counting nanoseconds since the Unix epoch.
+    """
+
+    _EPOCH: Final[datetime] = datetime(1970, 1, 1, tzinfo=timezone.utc)
+    """
+    Point in time from which encoded timestamps count (the Unix epoch).
+    """
+
+    def encode(self, decoded: DecodedValueType) -> EncodedValueType:
+        """
+        Return the nanoseconds since the Unix epoch of a timezone-aware point in time.
+
+        Raises:
+            ValueError:
+                If the point in time is naive (i.e., has no timezone).
+        """
+        if decoded.tzinfo is None:
+            raise ValueError(f"cannot encode naive datetime {decoded!r}")
+
+        # Upcast `decoded` to a plain datetime, since datetime's type hints only allow
+        # subtracting a datetime of the same type (`decoded` is a `DecodedValueType`,
+        # e.g., a `Timestamp`, which mypy treats as a subclass of datetime, while
+        # `_EPOCH` is a plain datetime; a subclass can always be treated as its parent,
+        # since every `Timestamp` is a datetime, but not the other way around)
+        point_in_time: datetime = decoded
+        return cast(
+            EncodedValueType,
+            (point_in_time - self._EPOCH) // timedelta(microseconds=1) * 1_000,
+        )
+
+    def decode(self, encoded: EncodedValueType) -> DecodedValueType:
+        """
+        Return the point in time (in UTC) of the given nanoseconds since the Unix epoch.
+
+        It is rounded down to whole microseconds, so up to 999 nanoseconds are lost and
+        re-encoding it may not give back the exact same time as the original encoded
+        time.
+        """
+        return cast(
+            DecodedValueType, self._EPOCH + timedelta(microseconds=encoded // 1_000)
+        )
 
 
 EncodedPrice = NewType("EncodedPrice", int)
 """
 Price in fixed-point representation, stored as an `int`.
 
-Integer arithmetic is deterministic and avoids the rounding errors inherent to
-floating-point representation of decimal prices.
-
 Converted to and from a [`Price`](types.md#tickvise.core.types.Price) via
 [`PRICE_ENCODING`](encodings.md#tickvise.core.encodings.PRICE_ENCODING).
-"""
-
-
-class PriceEncoding(EncodingBase[Price, EncodedPrice]):
-    """
-    Encoding of prices as fixed-point integers (see
-    [`SCALING_FACTOR`](encodings.md#tickvise.core.encodings.SCALING_FACTOR)).
-    """
-
-    def encode(self, decoded: Price) -> EncodedPrice:
-        """
-        Return the price multiplied by `SCALING_FACTOR`, rounded to the nearest integer.
-        """
-        return EncodedPrice(round(decoded * SCALING_FACTOR))
-
-    def decode(self, encoded: EncodedPrice) -> Price:
-        """
-        Return the encoded price divided by `SCALING_FACTOR`.
-        """
-        return Price(encoded / SCALING_FACTOR)
-
-
-PRICE_ENCODING: Final[PriceEncoding] = PriceEncoding()
-"""
-Instance of
-[`PriceEncoding`](encodings.md#tickvise.core.encodings.PriceEncoding) used
-throughout the codebase to convert prices between their decoded and their encoded form
-(e.g., `PRICE_ENCODING.encode(Price(20000.25))` returns `20_000_250_000_000`).
-
-Annotated as `Final` so that mypy rejects any assignment of a different value to this
-name; at runtime the annotation has no effect.
 """
 
 
@@ -111,48 +145,9 @@ EncodedMonetaryAmount = NewType("EncodedMonetaryAmount", int)
 """
 Monetary amount in fixed-point representation, stored as an `int`.
 
-Integer arithmetic keeps sums of amounts (e.g., PnL over many roundtrips minus their
-costs) exact.
-
-The currency is not part of the value and must be known from context (e.g., the
-currency of the instrument the amount relates to).
-
 Converted to and from a
 [`MonetaryAmount`](types.md#tickvise.core.types.MonetaryAmount) via
 [`MONETARY_AMOUNT_ENCODING`](encodings.md#tickvise.core.encodings.MONETARY_AMOUNT_ENCODING).
-"""
-
-
-class MonetaryAmountEncoding(EncodingBase[MonetaryAmount, EncodedMonetaryAmount]):
-    """
-    Encoding of monetary amounts as fixed-point integers (see
-    [`SCALING_FACTOR`](encodings.md#tickvise.core.encodings.SCALING_FACTOR)).
-    """
-
-    def encode(self, decoded: MonetaryAmount) -> EncodedMonetaryAmount:
-        """
-        Return the monetary amount multiplied by `SCALING_FACTOR`, rounded to the
-        nearest integer.
-        """
-        return EncodedMonetaryAmount(round(decoded * SCALING_FACTOR))
-
-    def decode(self, encoded: EncodedMonetaryAmount) -> MonetaryAmount:
-        """
-        Return the encoded monetary amount divided by `SCALING_FACTOR`.
-        """
-        return MonetaryAmount(encoded / SCALING_FACTOR)
-
-
-MONETARY_AMOUNT_ENCODING: Final[MonetaryAmountEncoding] = MonetaryAmountEncoding()
-"""
-Instance of
-[`MonetaryAmountEncoding`](encodings.md#tickvise.core.encodings.MonetaryAmountEncoding)
-used throughout the codebase to convert monetary amounts between their decoded and
-their encoded form (e.g., `MONETARY_AMOUNT_ENCODING.encode(MonetaryAmount(1.24))`
-returns `1_240_000_000`).
-
-Annotated as `Final` so that mypy rejects any assignment of a different value to this
-name; at runtime the annotation has no effect.
 """
 
 
@@ -165,50 +160,27 @@ Converted to and from a [`Timestamp`](types.md#tickvise.core.types.Timestamp) vi
 """
 
 
-class TimestampEncoding(EncodingBase[Timestamp, EncodedTimestamp]):
-    """
-    Encoding of points in time as integers counting the nanoseconds since the Unix
-    epoch.
-
-    The conversion uses integer arithmetic only, so no precision is lost to floating
-    point.
-    """
-
-    _EPOCH: Final[Timestamp] = Timestamp(datetime(1970, 1, 1, tzinfo=timezone.utc))
-    """
-    The Unix epoch (1970-01-01 00:00 UTC).
-    """
-
-    def encode(self, decoded: Timestamp) -> EncodedTimestamp:
-        """
-        Return the nanoseconds since the Unix epoch of a timezone-aware point in time.
-
-        Raises:
-            ValueError:
-                If the point in time is naive (i.e., has no timezone).
-        """
-        if decoded.tzinfo is None:
-            raise ValueError(f"cannot encode naive datetime {decoded!r}")
-        return EncodedTimestamp(
-            (decoded - self._EPOCH) // timedelta(microseconds=1) * 1_000
-        )
-
-    def decode(self, encoded: EncodedTimestamp) -> Timestamp:
-        """
-        Return the point in time (in UTC) of the given nanoseconds since the Unix epoch,
-        rounded down to whole microseconds (the resolution of `datetime`).
-        """
-        return self._EPOCH + timedelta(microseconds=encoded // 1_000)
-
-
-TIMESTAMP_ENCODING: Final[TimestampEncoding] = TimestampEncoding()
+PRICE_ENCODING: Final = FixedPointEncoding[Price, EncodedPrice]()
 """
-Instance of
-[`TimestampEncoding`](encodings.md#tickvise.core.encodings.TimestampEncoding) used
-throughout the codebase to convert points in time between their decoded and their
-encoded form (e.g., `TIMESTAMP_ENCODING.decode(EncodedTimestamp(0))` returns
-`1970-01-01 00:00:00+00:00`).
+Encoding used throughout the codebase to convert prices between their decoded and their
+encoded form (e.g., `PRICE_ENCODING.encode(Price(20000.25))` returns
+`20_000_250_000_000`).
+"""
 
-Annotated as `Final` so that mypy rejects any assignment of a different value to this
-name; at runtime the annotation has no effect.
+
+MONETARY_AMOUNT_ENCODING: Final = FixedPointEncoding[
+    MonetaryAmount, EncodedMonetaryAmount
+]()
+"""
+Encoding used throughout the codebase to convert monetary amounts between their decoded
+and their encoded form (e.g., `MONETARY_AMOUNT_ENCODING.encode(MonetaryAmount(1.24))`
+returns `1_240_000_000`).
+"""
+
+
+TIMESTAMP_ENCODING: Final = TimestampEncoding[Timestamp, EncodedTimestamp]()
+"""
+Encoding used throughout the codebase to convert points in time between their decoded
+and their encoded form (e.g., `TIMESTAMP_ENCODING.decode(EncodedTimestamp(0))` returns
+`datetime(1970, 1, 1, tzinfo=timezone.utc)`).
 """

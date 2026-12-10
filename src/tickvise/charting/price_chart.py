@@ -18,7 +18,7 @@ from matplotlib.patches import FancyBboxPatch
 from matplotlib.path import Path as MplPath
 
 from ..core.types import TradeSide
-from ..core.encodings import PRICE_ENCODING, SCALING_FACTOR, TIMESTAMP_ENCODING
+from ..core.encodings import PRICE_ENCODING, TIMESTAMP_ENCODING
 from ..core.events import EventMessageBase, InstrumentRelated, Fill, NewBar
 from ..core.instruments import InstrumentBase
 from ..indicators.base import IndicatorBase, IndicatorName
@@ -130,9 +130,7 @@ def indicator_values(
     for indicator in indicators:
         indicator.update(bar)
         value = indicator[bar.instrument, bar.bar_interval, -1]
-        values[indicator.name] = (
-            value / SCALING_FACTOR if indicator.IS_SCALED else value
-        )
+        values[indicator.name] = value
     return values
 
 
@@ -164,9 +162,9 @@ def generate_price_charts(
     these bars to `indicators`; fills and position data are taken from `Fill` events.
 
     Indicator plot configs are resolved per instrument (because of the possibility of
-    multi-strategy runs): by default, scaled indicators are drawn on the price panel
-    and unscaled indicators each on their own panel below it, with colors assigned from
-    the `Color` palette.
+    multi-strategy runs): by default, indicators on the price scale are drawn on the
+    price panel and all others each on their own panel below it, with colors assigned
+    from the `Color` palette.
     Fields set in `config` override these defaults; fields left at None keep them.
 
     Parameters:
@@ -263,13 +261,15 @@ def price_charts_from_values(
         # ——————————————————————————————————————————————————————————————————————————————
         # Resolve each indicator's plot config (overwrite defaults with user config)
 
-        # Defaults: scaled indicators on the price panel, unscaled indicators each on
+        # Defaults: price-scale indicators on the price panel, all others each on
         # their own panel, solid lines, and colors from the palette; only the fields
         # the user set (not None) override them
         auto_plot_groups = count(1)
         plot_configs: dict[IndicatorName, _ResolvedIndicatorPlotConfig] = {}
         for i, indicator in enumerate(indicators if bars else ()):
-            default_plot_group = 0 if indicator.IS_SCALED else next(auto_plot_groups)
+            default_plot_group = (
+                0 if indicator.ON_PRICE_SCALE else next(auto_plot_groups)
+            )
             user = chart_config.indicators.get(indicator.name, IndicatorPlotConfig())
             plot_configs[indicator.name] = _ResolvedIndicatorPlotConfig(
                 plot_group=(

@@ -31,7 +31,7 @@ class SMA(IndicatorBase):
                 Number of values to average over. Must be >= 1.
             source:
                 The input indicator whose values are averaged. Determines
-                `IS_SCALED` — an SMA of prices is scaled, an SMA of volume is not.
+                `ON_PRICE_SCALE` — an SMA of prices is, an SMA of volume is not.
 
         Raises:
             ValueError: If `period` is less than 1.
@@ -39,7 +39,7 @@ class SMA(IndicatorBase):
         if period < 1:
             raise ValueError("period must be positive")
         super().__init__()
-        self.IS_SCALED = source.IS_SCALED
+        self.ON_PRICE_SCALE = source.ON_PRICE_SCALE
         self._period = period
         self._source = self.add_input(source)
         self._sliding_window: defaultdict[
