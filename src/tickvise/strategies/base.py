@@ -20,6 +20,8 @@ from ..core.events import (
     CancellationRejected,
     Fill,
     OrderExpired,
+    PositionRestored,
+    OrderRestored,
     ShutdownDecided,
 )
 from ..core.instruments import InstrumentBase
@@ -45,7 +47,8 @@ class StrategyBase(SubscriberBase):
     A trading strategy component executes the trading logic based on incoming market
     data and order/fill status information from the broker.
     The following event messages are observed: `NewBar`, `OrderSubmitted`,
-    `OrderRejected`, `OrderCancelled`, `CancellationRejected`, `Fill`, `OrderExpired`.
+    `OrderRejected`, `OrderCancelled`, `CancellationRejected`, `Fill`, `OrderExpired`,
+    `PositionRestored`, `OrderRestored`.
 
     Subclasses must implement the `.on_bar` abstract method to define the core trading
     logic.
@@ -67,6 +70,8 @@ class StrategyBase(SubscriberBase):
         CancellationRejected,
         Fill,
         OrderExpired,
+        PositionRestored,
+        OrderRestored,
     )
 
     def __init__(self, event_bus: EventBus, instruments: set[InstrumentBase]) -> None:
@@ -89,7 +94,8 @@ class StrategyBase(SubscriberBase):
         self._pending_orders:   dict[OrderId, OrderRequest] = {}
         self._active_orders:    dict[OrderId, OrderRequest] = {}
         self._pending_cancels:  dict[OrderId, CancellationRequest] = {}
-        self._last_fills:       dict[InstrumentBase, Fill] = {}
+        # Last event message that reported each open position
+        self._positions:        dict[InstrumentBase, Fill | PositionRestored] = {}
         # fmt: on
         super().__init__(event_bus)
 
@@ -132,10 +138,10 @@ class StrategyBase(SubscriberBase):
         Returns:
             The net signed position size, or `0` if no position is held.
         """
-        last_fill = self._last_fills.get(instrument or self._current_instrument)
+        position = self._positions.get(instrument or self._current_instrument)
         return (
-            last_fill.signed_position_size
-            if last_fill is not None
+            position.signed_position_size
+            if position is not None
             else SignedPositionSize(0)
         )
 
@@ -153,8 +159,8 @@ class StrategyBase(SubscriberBase):
         Returns:
             The cost basis as an `EncodedPrice`, or `None` if no position is held.
         """
-        last_fill = self._last_fills.get(instrument or self._current_instrument)
-        return last_fill.position_cost_basis if last_fill is not None else None
+        position = self._positions.get(instrument or self._current_instrument)
+        return position.position_cost_basis if position is not None else None
 
     def active_orders(
         self, instrument: InstrumentBase | None = None
@@ -376,6 +382,10 @@ class StrategyBase(SubscriberBase):
                 self._on_fill(event_message)
             case OrderExpired():
                 self._on_order_expired(event_message)
+            case PositionRestored():
+                self._on_position_restored(event_message)
+            case OrderRestored():
+                self._on_order_restored(event_message)
 
     def _on_new_bar(self, event: NewBar) -> None:
         """
@@ -400,17 +410,10 @@ class StrategyBase(SubscriberBase):
         Handle an `OrderSubmitted` event by promoting the order from `_pending_orders`
         to `_active_orders`.
 
-        Synthetic events (emitted on reconnect to restore broker state) store the
-        `source_request` directly since no prior `OrderRequest` was submitted during
-        this run.
-
         Parameters:
             event:
                 The order submission confirmation from the broker.
         """
-        if event.synthetic:
-            self._active_orders[event.order_id] = event.source_request
-            return
         self._active_orders[event.order_id] = self._pending_orders.pop(event.order_id)
 
     def _on_order_rejected(self, event: OrderRejected) -> None:
@@ -456,31 +459,24 @@ class StrategyBase(SubscriberBase):
         """
         Handle a `Fill` event by updating position state and order tracking.
 
-        Synthetic fills (emitted on reconnect) restore the position from broker state
-        without touching order tracking, since no orders were submitted during this run.
-
-        For real fills, any in-flight cancellation request for the order is cleared,
-        the order is removed from `_active_orders` if fully filled, and the position is
-        updated or removed based on the post-fill state reported by the broker.
+        Any in-flight cancellation request for the order is cleared, the order is
+        removed from `_active_orders` if fully filled, and the position is updated or
+        removed based on the post-fill state reported by the broker.
 
         Parameters:
             event:
                 The fill confirmation from the broker.
         """
-        if event.synthetic:
-            self._last_fills[event.instrument] = event
-            return
-
         self._pending_cancels.pop(event.order_id, None)
 
         if event.remaining_qty == 0:
             self._active_orders.pop(event.order_id)
 
         if event.signed_position_size == 0:
-            self._last_fills.pop(event.instrument)
+            self._positions.pop(event.instrument)
 
         else:
-            self._last_fills[event.instrument] = event
+            self._positions[event.instrument] = event
 
     def _on_order_expired(self, event: OrderExpired) -> None:
         """
@@ -495,3 +491,24 @@ class StrategyBase(SubscriberBase):
         """
         self._active_orders.pop(event.order_id)
         self._pending_cancels.pop(event.order_id, None)
+
+    def _on_position_restored(self, event: PositionRestored) -> None:
+        """
+        Handle a `PositionRestored` event by taking over the position the broker
+        reports, without touching order tracking.
+
+        Parameters:
+            event:
+                The position reported by the broker when its connector connected.
+        """
+        self._positions[event.instrument] = event
+
+    def _on_order_restored(self, event: OrderRestored) -> None:
+        """
+        Handle an `OrderRestored` event by adding the order to `_active_orders`.
+
+        Parameters:
+            event:
+                The working order reported by the broker when its connector connected.
+        """
+        self._active_orders[event.order_id] = event.order_request

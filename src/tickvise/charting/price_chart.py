@@ -19,7 +19,13 @@ from matplotlib.path import Path as MplPath
 
 from ..core.types import TradeSide
 from ..core.encodings import PRICE_ENCODING, TIMESTAMP_ENCODING
-from ..core.events import EventMessageBase, InstrumentRelated, Fill, NewBar
+from ..core.events import (
+    EventMessageBase,
+    InstrumentRelated,
+    Fill,
+    NewBar,
+    PositionRestored,
+)
 from ..core.instruments import InstrumentBase
 from ..indicators.base import IndicatorBase, IndicatorName
 from .config import (
@@ -242,6 +248,11 @@ def price_charts_from_values(
     # recorded before it (see the implementation note of `generate_price_charts`)
     bars_recorded: dict[InstrumentBase, int] = defaultdict(int)
     fill_bar_indices: dict[InstrumentBase, list[int]] = defaultdict(list)
+    # Event messages that report a position (fills and restored positions), each with
+    # the index of its bar
+    position_reports: dict[
+        InstrumentBase, list[tuple[int, Fill | PositionRestored]]
+    ] = defaultdict(list)
 
     for event in events:
         if isinstance(event, InstrumentRelated):
@@ -251,6 +262,10 @@ def price_charts_from_values(
             elif isinstance(event, Fill):
                 fill_bar_indices[event.instrument].append(
                     bars_recorded[event.instrument]
+                )
+            if isinstance(event, (Fill, PositionRestored)):
+                position_reports[event.instrument].append(
+                    (bars_recorded[event.instrument], event)
                 )
 
     # ——————————————————————————————————————————————————————————————————————————————————
@@ -564,18 +579,20 @@ def price_charts_from_values(
         # The position before the first fill, which is not flat if the events start
         # with a position open (e.g., the events around a roundtrip)
         position_before_first_fill = 0
-        if events_by_type_dict[Fill]:
-            first_fill = events_by_type_dict[Fill][0]
+        first_report = next(iter(position_reports[instrument]), None)
+        if first_report is not None and isinstance(first_report[1], Fill):
+            first_fill = first_report[1]
             position_before_first_fill = first_fill.signed_position_size - (
                 first_fill.filled_qty
                 if first_fill.trade_side is TradeSide.BUY
                 else -first_fill.filled_qty
             )
 
-        # Position after the last fill of each bar, keyed by bar index
+        # Position after the last fill or restored position of each bar, keyed by bar
+        # index
         position_after_bar: dict[int, int] = {}
-        for fill, k in zip(events_by_type_dict[Fill], fill_bar_indices[instrument]):
-            position_after_bar[k] = fill.signed_position_size
+        for k, report in position_reports[instrument]:
+            position_after_bar[k] = report.signed_position_size
 
         # One position bar per bar interval from the first to the last bar; each shows
         # the larger of the positions before and after it (so entry and exit bars show

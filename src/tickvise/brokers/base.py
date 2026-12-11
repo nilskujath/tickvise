@@ -27,17 +27,16 @@ class BrokerConnectorBase(ConnectableSubscriberBase):
     A broker connector subscribes to `OrderRequest` and `CancellationRequest`
     events and emits order lifecycle events (`OrderSubmitted`, `OrderRejected`,
     `OrderCancelled`, `CancellationRejected`, `Fill`, `OrderExpired`) in response.
-    After every fill that is not synthetic, it emits exactly one `CostReport`, even if
-    no costs were charged.
+    After every fill, it emits exactly one `CostReport`, even if no costs were charged.
 
     On initialization (after connecting), `_emit_account_state` is called to emit
-    synthetic events that restore the system's view of existing positions and working
-    orders at the broker.
+    `PositionRestored` and `OrderRestored` events that restore the system's view of
+    existing positions and working orders at the broker.
 
     Danger:
         Strategies must be constructed before broker connectors so that they
         are already subscribed to the event bus when `_emit_account_state`
-        emits synthetic events during initialization. Otherwise, strategies
+        emits its events during initialization. Otherwise, strategies
         will miss the initial position and working order state.
 
     Danger:
@@ -70,7 +69,7 @@ class BrokerConnectorBase(ConnectableSubscriberBase):
         Connecting and emitting the account state follow once the instance is fully
         initialized (see `_post_init_hook`). Strategies must therefore be constructed
         before broker connectors so that they are already subscribed to the event bus
-        when `_emit_account_state` emits synthetic events. Otherwise, strategies will
+        when `_emit_account_state` emits its events. Otherwise, strategies will
         miss the initial position and working order state.
 
         Parameters:
@@ -92,13 +91,13 @@ class BrokerConnectorBase(ConnectableSubscriberBase):
     @abstractmethod
     def _emit_account_state(self) -> None:
         """
-        Abstract method that must be implemented by subclasses to emit synthetic events
+        Abstract method that must be implemented by subclasses to emit the events
         that restore the system's view of the broker account.
 
-        Called once during initialization, after connecting. Should emit a synthetic
-        `Fill` for each open position and a synthetic `OrderSubmitted` for each working
-        order to restore each strategy's internal position, cost basis, and active
-        order state.
+        Called once during initialization, after connecting. Should emit a
+        `PositionRestored` for each open position and an `OrderRestored` for each
+        working order to restore each strategy's internal position, cost basis, and
+        active order state.
         """
         ...
 

@@ -21,6 +21,10 @@ class SubscriberLike(Protocol):
     def receive(self, event_message: EventMessageBase) -> None:
         """
         Deliver an event message to this system component.
+
+        To not block the event bus, `receive` should return as quickly as possible
+        (e.g., after enqueueing the event message for processing on a different
+        thread).
         """
         ...
 

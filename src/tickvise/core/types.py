@@ -88,7 +88,7 @@ keeps nanosecond precision.
 """
 
 
-ContractMultiplier = NewType("ContractMultiplier", int)
+ContractMultiplier = NewType("ContractMultiplier", float)
 """
 Contract point multiplier of an instrument.
 
@@ -113,7 +113,7 @@ Quantity = NewType("Quantity", int)
 """
 Number of contracts or shares of an order request or fill confirmation.
 
-Always positive; the direction is conveyed by
+Never negative; the direction is conveyed by
 [`TradeSide`](types.md#tickvise.core.types.TradeSide).
 """
 

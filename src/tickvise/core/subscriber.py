@@ -214,14 +214,15 @@ class SubscriberBase(HasPostInitHook):
         the system to shut down.
 
         Each event message is reported to the event bus as processed once `._on_event`
-        has returned (or raised).
+        has returned; if it raises, the loop stops at once without reporting it.
 
         The reception of a `ShutdownDecided` event message stops the component from
-        processing any further events even if they have already been received.
+        processing event messages received after it.
         """
 
         while True:
             event_message = self._queue.get()
+
             try:
                 self._on_event(event_message)
             except Exception:
@@ -234,6 +235,7 @@ class SubscriberBase(HasPostInitHook):
                         )
                     )
                 )
+                break
             self._event_bus.delivery_processed()
 
             if isinstance(event_message, ShutdownDecided):
@@ -272,6 +274,7 @@ class ConnectableSubscriberBase(SubscriberBase):
         Called to establish a connection to an external API.
 
         Runs on the thread that constructs this component.
+        Note that if it raises, `_disconnect` is not called.
         """
         ...
 

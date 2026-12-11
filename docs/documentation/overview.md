@@ -11,7 +11,7 @@ setups**.
 </div>
 
 TickVise models the trading domain via the types of events that can occur in it.
-These domain events fall into four categories:
+These domain events fall into five categories:
 
 **Market Data Events**
 
@@ -45,6 +45,13 @@ order should be assumed to be still live on the market.
 * `Fill`: An order has been (partially or fully) filled.
 * `CostReport`: The broker has charged commissions and fees for a fill.
 * `OrderExpired`: An order has expired and is no longer live on the market.
+
+**Broker Account Restoration Events**
+
+* `PositionRestored`: The broker reports a position the account already holds in a 
+given instrument when the broker connector connects.
+* `OrderRestored`: The broker reports an order that is already live on the market for 
+the account when the broker connector connects.
 
 Besides these, any component can publish `ShutdownDecided` to shut the system down;
 every component stops once it receives it.
