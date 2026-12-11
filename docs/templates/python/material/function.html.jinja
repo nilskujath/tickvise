@@ -1,7 +1,8 @@
-{#- Dataclass `__init__` methods are skipped (their fields are documented in the class);
+{#- Dataclass `__init__` methods are skipped (their fields are documented in the class), as
+    are `__init__` methods without docstring and parameters (nothing to tell a caller);
     all other functions are rendered by the base template with the source block below. -#}
-{%- set is_dataclass_init = function.name == "__init__" and function.parent.is_class and "dataclass" in function.parent.labels -%}
-{%- if not is_dataclass_init -%}
+{%- set is_skipped_init = function.name == "__init__" and function.parent.is_class and ("dataclass" in function.parent.labels or (not function.docstring and function.parameters | length <= 1)) -%}
+{%- if not is_skipped_init -%}
 {% extends "_base/function.html.jinja" %}
 {%- endif -%}
 
@@ -11,7 +12,7 @@
     are indented deeper than the function's first line (i.e., still part of its body) are
     therefore added back here. -#}
 {% import "language.html.jinja" as lang with context %}
-{% if not is_dataclass_init and config.show_source and function.source %}
+{% if not is_skipped_init and config.show_source and function.source %}
   {% set file_lines = function.lines_collection[function.filepath] %}
   {% set first_line = file_lines[function.lineno - 1] %}
   {% set indent = (first_line | length) - (first_line.lstrip() | length) %}

@@ -14,7 +14,7 @@ from ..core.events import ShutdownDecided
 from ..core.instruments import InstrumentBase
 from ..core.types import BarInterval, Reason
 from ..core.encodings import EncodedTimestamp
-from ..core.messaging import EventBus
+from ..core.eventbus import EventBus
 from .base import DatafeedConnectorBase
 
 
@@ -85,12 +85,12 @@ class SimulatedDatafeedConnector(DatafeedConnectorBase):
                     break
                 if (bar.instrument, bar.bar_interval) in self._data_subscriptions:
                     self.emit(replace(bar, timestamp=EncodedTimestamp(time_ns())))
-                    self._event_bus.wait_until_system_idle()
+                    self._event_bus.wait_until_idle_or_shutdown()
                     bars_emitted += 1
                     if self._max_bars is not None and bars_emitted == self._max_bars:
                         break
 
-        self._event_bus.wait_until_system_idle()
+        self._event_bus.wait_until_idle_or_shutdown()
         if self._event_bus.is_shutting_down:
             return
         self.emit(

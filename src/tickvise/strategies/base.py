@@ -33,7 +33,8 @@ from ..core.encodings import EncodedPrice
 
 from ..indicators.base import IndicatorBase, IndicatorName
 
-from ..core.messaging import EventBus, SubscriberBase
+from ..core.eventbus import EventBus
+from ..core.subscriber import SubscriberBase
 
 
 class StrategyBase(SubscriberBase):

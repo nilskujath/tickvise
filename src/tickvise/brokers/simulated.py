@@ -23,7 +23,7 @@ from ..core.events import (
 from ..core.instruments import InstrumentBase
 from ..core.types import FillId, OrderId, Quantity, SignedPositionSize, TradeSide
 from ..core.encodings import EncodedMonetaryAmount, EncodedPrice
-from ..core.messaging import EventBus
+from ..core.eventbus import EventBus
 from .base import BrokerConnectorBase, Position, position_after_fill
 from .commissions import CommissionModel
 
@@ -90,24 +90,24 @@ class BacktestEventBus(EventBus):
             super().publish(event_message)
             return
 
-        subscribers = list(self._per_eventtype_subscriptions[type(event_message)])
+        subscribers = self._subscribers_by_event_type.get(type(event_message), ())
 
         # Phase 1: broker connectors evaluate fills against the bar.
         self._deliver(
-            [s for s in subscribers if isinstance(s, BrokerConnectorBase)],
             event_message,
+            tuple(s for s in subscribers if isinstance(s, BrokerConnectorBase)),
         )
-        self.wait_until_system_idle()
+        self.wait_until_idle_or_shutdown()
 
         # Phase 2: strategies and recorders see the bar with fills already applied.
         self._deliver(
-            [s for s in subscribers if not isinstance(s, BrokerConnectorBase)],
             event_message,
+            tuple(s for s in subscribers if not isinstance(s, BrokerConnectorBase)),
         )
 
         # Drain orders strategies submit in response to this bar so they are resting at
         # the broker before the next bar arrives in Phase 1.
-        self.wait_until_system_idle()
+        self.wait_until_idle_or_shutdown()
 
 
 class SimulatedBrokerConnector(BrokerConnectorBase):

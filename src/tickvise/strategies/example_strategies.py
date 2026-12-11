@@ -14,7 +14,7 @@ from ..core.types import Quantity, TradeSide
 from ..indicators.bar_fields import Close
 from ..indicators.moving_averages import SMA
 
-from ..core.messaging import EventBus
+from ..core.eventbus import EventBus
 
 from .base import StrategyBase
 

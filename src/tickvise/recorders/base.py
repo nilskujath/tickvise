@@ -5,7 +5,7 @@ charts).
 
 from abc import ABC
 
-from ..core.messaging import SubscriberBase
+from ..core.subscriber import SubscriberBase
 
 
 class RecorderBase(SubscriberBase, ABC):

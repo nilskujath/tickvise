@@ -14,7 +14,8 @@ from ..core.events import (
 from ..core.instruments import InstrumentBase
 from ..core.types import SignedPositionSize
 from ..core.encodings import EncodedPrice
-from ..core.messaging import EventBus, ConnectableSubscriberBase
+from ..core.eventbus import EventBus
+from ..core.subscriber import ConnectableSubscriberBase
 
 
 class BrokerConnectorBase(ConnectableSubscriberBase):

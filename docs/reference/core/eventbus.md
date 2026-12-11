@@ -1,6 +1,6 @@
-# tickvise.core.messaging
+# tickvise.core.eventbus
 
-::: tickvise.core.messaging
+::: tickvise.core.eventbus
     options:
       show_root_heading: False
       show_source: true

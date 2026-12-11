@@ -49,9 +49,10 @@ nav:
     - roundtrip_charts: reference/charting/roundtrip_charts.md
   - core:
     - encodings: reference/core/encodings.md
+    - eventbus: reference/core/eventbus.md
     - events: reference/core/events.md
     - instruments: reference/core/instruments.md
-    - messaging: reference/core/messaging.md
+    - subscriber: reference/core/subscriber.md
     - types: reference/core/types.md
   - datafeeds:
     - base: reference/datafeeds/base.md

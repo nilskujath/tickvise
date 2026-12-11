@@ -1,171 +1,25 @@
 """
-Event bus and base classes for event-driven system components.
+Base classes for event-driven system components.
 """
 
 # fmt: off
 from abc            import ABC, ABCMeta, abstractmethod
-from collections    import defaultdict
 from logging        import getLogger
 from queue          import SimpleQueue
-from threading      import Condition, Lock, Thread
+from threading      import Thread
 from traceback      import format_exc
-from typing         import Any, Protocol
+from typing         import Any
 # fmt: on
 
 
 # fmt: off
+from .eventbus  import EventBus
 from .events    import EventMessageBase, ShutdownDecided
 from .types     import Reason
 # fmt: on
 
 
 logger = getLogger(__name__)
-
-
-class SubscriberLike(Protocol):
-    """
-    Protocol class that must be satisfied by those system components that are designed
-    around reacting to events.
-
-    Receiving an event message notifies such a system component that an event of a
-    certain type has occurred and also carries the details specific to the occurrence
-    of the represented event type (e.g., an event message that notifies about the event
-    that an order has been filled should carry details like the filled quantity and
-    price point at which the fill occurred).
-
-    After processing each delivered event message, a subscriber must call
-    `EventBus.event_processed` exactly once, since the event bus counts the event
-    messages that are still in flight.
-    """
-
-    def receive(self, event_message: EventMessageBase) -> None:
-        """
-        Protocol method. Once implemented, this method should allow external callers
-        to deliver event messages to this system component.
-
-        Must only enqueue the event message and leave the actual processing to the
-        system component's own thread: it must neither block nor publish, since the
-        event bus calls it while holding its delivery lock.
-        """
-        ...
-
-
-class EventBus:
-    """
-    Dispatch mechanism for event messages.
-
-    The event bus counts the event messages in flight: an event message is in flight
-    from the moment it is delivered to a subscriber until that subscriber reports it as
-    processed via `event_processed`.
-    This lets callers wait until the whole system is idle (see
-    `wait_until_system_idle`).
-
-    Deliveries are serialized, so all subscribers receive event messages in the same
-    order, even if several components publish concurrently.
-    """
-
-    def __init__(self) -> None:
-        self._per_eventtype_subscriptions: defaultdict[
-            type[EventMessageBase], set[SubscriberLike]
-        ] = defaultdict(set)
-        self._condition = Condition()
-        self._delivery_lock = Lock()
-        self._events_in_flight = 0
-        self._shutting_down = False
-
-    def subscribe(
-        self, subscriber: SubscriberLike, *event_types: type[EventMessageBase]
-    ) -> None:
-        """
-        Register a system component to receive event messages of the specified types.
-
-        Does nothing if no event types are given.
-        """
-        for event_type in event_types:
-            self._per_eventtype_subscriptions[event_type].add(subscriber)
-
-    def publish(self, event_message: EventMessageBase) -> None:
-        """
-        Deliver an event message to all subscribers registered for its type by calling
-        their respective `.receive` methods.
-
-        A `ShutdownDecided` additionally marks the event bus as shutting down, which
-        releases any caller blocked in `wait_until_system_idle`.
-
-        Implementation Note:
-            The subscriber set is snapshotted before iteration since a system component
-            may subscribe to an event type while another is publishing an event message
-            of that type, and modifying a set while it is being iterated over would
-            raise a `RuntimeError`.
-        """
-        if isinstance(event_message, ShutdownDecided):
-            with self._condition:
-                self._shutting_down = True
-                self._condition.notify_all()
-        self._deliver(
-            list(self._per_eventtype_subscriptions[type(event_message)]), event_message
-        )
-
-    def _deliver(
-        self, subscribers: list[SubscriberLike], event_message: EventMessageBase
-    ) -> None:
-        """
-        Count the event message as in flight once per subscriber, then deliver it.
-
-        Counting happens before delivery, so that the count cannot reach zero while
-        the event message waits to be processed.
-
-        The delivery lock keeps concurrent deliveries from interleaving, so that all
-        subscribers receive event messages in the same order (e.g., a recorder records
-        them in the order a strategy saw them).
-        It is separate from the lock guarding the count, which subscribers acquire
-        after every processed event message and would otherwise contend for.
-        """
-        with self._delivery_lock:
-            with self._condition:
-                self._events_in_flight += len(subscribers)
-            for subscriber in subscribers:
-                subscriber.receive(event_message)
-
-    def event_processed(self) -> None:
-        """
-        Report that a subscriber has finished processing one delivered event message.
-
-        Subscribers publish follow-up event messages while processing an event
-        message, i.e., before reporting it as processed, so the count of event messages
-        in flight cannot reach zero while follow-up work is pending.
-        """
-        with self._condition:
-            self._events_in_flight -= 1
-            if self._events_in_flight == 0:
-                self._condition.notify_all()
-
-    @property
-    def is_shutting_down(self) -> bool:
-        """
-        Whether a `ShutdownDecided` has been published.
-        """
-        return self._shutting_down
-
-    def wait_until_system_idle(self) -> None:
-        """
-        Block until no event message is in flight anywhere in the system, or until a
-        `ShutdownDecided` has been published.
-
-        Implementation Note:
-            After a `ShutdownDecided`, subscribers stop processing, so event messages
-            left in their queues stay in flight forever.
-            Returning on shutdown keeps callers from blocking indefinitely.
-
-        Warning:
-            Must not be called from inside a subscriber's `_on_event`, since the event
-            message being processed counts as in flight until `_on_event` returns,
-            causing a deadlock.
-        """
-        with self._condition:
-            self._condition.wait_for(
-                lambda: self._shutting_down or self._events_in_flight == 0
-            )
 
 
 class _PostInitHookMeta(ABCMeta):
@@ -367,7 +221,7 @@ class SubscriberBase(HasPostInitHook):
             except Exception:
                 logger.exception("%s crashed in _on_event", type(self).__name__)
                 self.emit(ShutdownDecided(reason=Reason(format_exc())))
-            self._event_bus.event_processed()
+            self._event_bus.delivery_processed()
 
             if isinstance(event_message, ShutdownDecided):
                 break

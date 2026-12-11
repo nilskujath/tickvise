@@ -1,5 +1,6 @@
-{#- Same as the stock functions summary, except that dataclass `__init__` methods are
-    left out (as in function.html.jinja: their fields are documented in the class). -#}
+{#- Same as the stock functions summary, except that dataclass `__init__` methods and
+    `__init__` methods without docstring and parameters are left out (as in
+    function.html.jinja). -#}
 
 {% if not obj.docstring.parsed | selectattr("kind.value", "eq", "functions") | list %}
   {% set functions = namespace(kept=[]) %}
@@ -10,12 +11,13 @@
         inherited_members=config.inherited_members,
         keep_no_docstrings=config.show_if_no_docstring,
       )
-      |order_members(config.members_order, members_list) %}
-    {% if not (function.name == "__init__" and obj.is_class and "dataclass" in obj.labels) %}
+      |order_members(config.members_order, members_list)
+      |rejectattr("is_alias") %}
+    {% if not (function.name == "__init__" and obj.is_class and ("dataclass" in obj.labels or (not function.docstring and function.parameters | length <= 1))) %}
       {% set functions.kept = functions.kept + [function] %}
     {% endif %}
   {% endfor %}
-  {% with section = functions.kept | as_functions_section(check_public=not members_list) %}
+  {% with section = functions.kept | as_functions_section(check_public=False) %}
     {% if section %}{% include "docstring/functions.html.jinja" with context %}{% endif %}
   {% endwith %}
 {% endif %}

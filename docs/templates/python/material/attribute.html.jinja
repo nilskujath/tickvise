@@ -1,4 +1,5 @@
-{#- Hide pure instance-attribute members (they tend to be noisy/empty in our docs). -#}
+{#- Hide pure instance-attribute members unless documented outside a dataclass (noisy or
+    empty in our docs; dataclass fields are covered by the class's attribute table). -#}
 {#- Class attributes (like SUBSCRIBE_TO) are shown even if also labeled instance-attribute. -#}
 {#- Dataclass and NamedTuple fields are already shown in the Parameters section — skip them here. -#}
 {#- Properties (abstract and concrete) are rendered like methods (with sourcecode block). -#}
@@ -6,7 +7,7 @@
 {% set is_dataclass_field = "class-attribute" in attribute.labels and attribute.parent and "dataclass" in attribute.parent.labels %}
 {% set is_namedtuple_field = "class-attribute" in attribute.labels and attribute.parent and "NamedTuple" in (attribute.parent.bases | map("string") | join(",")) %}
 
-{% if ("instance-attribute" not in attribute.labels or "class-attribute" in attribute.labels) and not is_dataclass_field and not is_namedtuple_field %}
+{% if ("instance-attribute" not in attribute.labels or "class-attribute" in attribute.labels or (attribute.docstring and "dataclass" not in attribute.parent.labels)) and not is_dataclass_field and not is_namedtuple_field %}
 
 {% import "language.html.jinja" as lang with context %}
 
@@ -26,8 +27,8 @@
   {#- No source block: the label already says everything the one-line definition does -#}
   {% include "newtype_attribute.html.jinja" %}
 
-{% elif "module-attribute" in attribute.labels and attribute.annotation %}
-  {#- Annotated module attributes get a label showing their annotation -#}
+{% elif attribute.annotation and ("module-attribute" in attribute.labels or "instance-attribute" in attribute.labels) %}
+  {#- Annotated module and instance attributes get a label showing their annotation -#}
   {% include "annotated_attribute.html.jinja" %}
 
 {% else %}

@@ -1,7 +1,8 @@
 {% extends "_base/attribute.html.jinja" %}
 
-{#- Same as the stock attribute template, except that the label of an annotated module
-    attribute is its annotation (e.g., "Final[int]") instead of "module-attribute". -#}
+{#- Same as the stock attribute template, except that the label of an annotated module or
+    instance attribute is its annotation (e.g., "Final[int]") instead of
+    "module-attribute" or "instance-attribute". -#}
 
 {% block labels scoped %}
   {% if config.show_labels %}

@@ -118,3 +118,16 @@ of NewTypes, whose types mkdocstrings doesn't fill in).
   :is(th, td):nth-child(2) {
   display: none;
 }
+
+
+/* —————————————————————————————————————————————————————————————————————————————————————
+TYPE COLUMN WIDTH
+
+Caps how much width a long type annotation can claim, so that it wraps instead of
+leaving a gap next to a squeezed Description column; short types are unaffected.
+*/
+
+.md-typeset .doc-contents td:nth-child(2) > code {
+  display: inline-block;
+  max-width: 18em;
+}

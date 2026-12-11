@@ -1,10 +1,10 @@
 {#- Same as the stock attributes summary, except that attributes defined via `NewType`
-    get a table of their own, titled "Types:", and that the members of an `Enum` get no
-    table (the source block already lists them). -#}
+    and properties get tables of their own, titled "Types:" and "Properties:", and that
+    the members of an `Enum` get no table (the source block already lists them). -#}
 
 {% set is_enum = obj.is_class and "Enum" in obj.bases | map("string") | list %}
 {% if not is_enum and not obj.docstring.parsed | selectattr("kind.value", "eq", "attributes") | list %}
-  {% set members = namespace(types=[], others=[]) %}
+  {% set members = namespace(types=[], properties=[], others=[]) %}
   {% for attribute in obj.attributes
       |filter_objects(
         filters=config.filters,
@@ -12,15 +12,23 @@
         inherited_members=config.inherited_members,
         keep_no_docstrings=config.show_if_no_docstring,
       )
-      |order_members(config.members_order, members_list) %}
-    {% if attribute.value.function is defined and attribute.value.function | string == "NewType" %}
+      |order_members(config.members_order, members_list)
+      |rejectattr("is_alias") %}
+    {% if "instance-attribute" in attribute.labels and "class-attribute" not in attribute.labels
+        and not attribute.docstring and "dataclass" not in obj.labels %}
+      {#- Skipped, like their detail sections (see attribute.html.jinja) -#}
+    {% elif attribute.value.function is defined and attribute.value.function | string == "NewType" %}
       {% set members.types = members.types + [attribute] %}
+    {% elif "property" in attribute.labels %}
+      {% set members.properties = members.properties + [attribute] %}
     {% else %}
       {% set members.others = members.others + [attribute] %}
     {% endif %}
   {% endfor %}
-  {% for title, attributes in [("Types:", members.types), (None, members.others)] %}
-    {% with section = attributes | as_attributes_section(check_public=not members_list) %}
+  {% for title, attributes in [
+      ("Types:", members.types), (None, members.others), ("Properties:", members.properties)
+    ] %}
+    {% with section = attributes | as_attributes_section(check_public=False) %}
       {% if section %}
         {% set _ = section.__setattr__("title", title) %}
         {#- An undocumented attribute whose type is a documented object gets the summary of

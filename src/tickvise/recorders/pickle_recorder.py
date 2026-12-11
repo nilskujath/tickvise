@@ -13,7 +13,7 @@ from pathlib            import Path
 
 # fmt: off
 from ..core.events        import EventMessageBase
-from ..core.messaging   import EventBus
+from ..core.eventbus    import EventBus
 from .base                  import RecorderBase
 # fmt: on
 

@@ -5,7 +5,8 @@ Base class for datafeed connector components.
 from ..core.events import EventMessageBase
 from ..core.instruments import InstrumentBase
 from ..core.types import BarInterval
-from ..core.messaging import EventBus, ConnectableSubscriberBase
+from ..core.eventbus import EventBus
+from ..core.subscriber import ConnectableSubscriberBase
 
 
 class DatafeedConnectorBase(ConnectableSubscriberBase):
