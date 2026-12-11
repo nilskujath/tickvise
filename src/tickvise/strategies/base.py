@@ -5,6 +5,7 @@ Base class for trading strategy components.
 from abc import abstractmethod
 from collections.abc import Generator
 from contextlib import contextmanager
+from typing import ClassVar
 from uuid import uuid4
 
 
@@ -58,7 +59,7 @@ class StrategyBase(SubscriberBase):
         in the instrument instead of their own.
     """
 
-    SUBSCRIBE_TO: tuple[type[EventMessageBase], ...] = (
+    SUBSCRIBE_TO: ClassVar[tuple[type[EventMessageBase], ...]] = (
         NewBar,
         OrderSubmitted,
         OrderRejected,

@@ -3,7 +3,7 @@ Base class for broker connector components.
 """
 
 from abc import abstractmethod
-from typing import NamedTuple
+from typing import ClassVar, NamedTuple
 
 from ..core.events import (
     EventMessageBase,
@@ -55,7 +55,7 @@ class BrokerConnectorBase(ConnectableSubscriberBase):
             Set of instruments managed by this broker connector.
     """
 
-    SUBSCRIBE_TO: tuple[type[EventMessageBase], ...] = (
+    SUBSCRIBE_TO: ClassVar[tuple[type[EventMessageBase], ...]] = (
         OrderRequest,
         CancellationRequest,
     )
