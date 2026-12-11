@@ -8,7 +8,7 @@ from logging        import getLogger
 from queue          import SimpleQueue
 from threading      import Thread
 from traceback      import format_exc
-from typing         import Any
+from typing         import Any, Self
 # fmt: on
 
 
@@ -24,76 +24,60 @@ logger = getLogger(__name__)
 
 class _PostInitHookMeta(ABCMeta):
     """
-    Metaclass that, upon instantiation of a class that uses it, calls `_post_init_hook`
-    on the newly created instance after the entire `__init__` chain has completed.
+    Metaclass that calls `_post_init_hook` after the entire `__init__` chain.
+
+    The hook runs once the instance is fully initialized, but before the constructor
+    call returns it. This way, the caller only ever gets a finished instance (e.g., a
+    component whose thread is already running) and needs no extra setup call.
 
     Classes using this metaclass are expected to implement a `_post_init_hook` method
     (see `HasPostInitHook` base class).
-    A `TypeError` is raised at instantiation time if the method is missing.
     """
 
     def __call__(cls, *args: Any, **kwargs: Any) -> Any:
         """
         Override of the default class instantiation.
 
-        Runs the entire `__init__` chain, then calls `_post_init_hook` before
-        returning the fully initialized instance.
-
-        If the `__init__` chain raises, `_on_init_failure` is called on the partially
-        initialized instance before the exception is re-raised.
+        If the `__init__` chain or `_post_init_hook` raises, `_on_init_failure` is
+        called on the instance before the exception is re-raised.
         """
         # Instantiation is spelled out (instead of `super().__call__`), so that the
         # instance is at hand if `__init__` raises
         new_class: Any = (
             cls  # typed as `Any`: mypy reads `cls.__new__` as the metaclass's
         )
+
         instance = new_class.__new__(new_class, *args, **kwargs)
+
         try:
             instance.__init__(*args, **kwargs)
+            instance._post_init_hook()
         except BaseException:
-            on_init_failure = getattr(instance, "_on_init_failure", None)
-            if on_init_failure is not None:
-                on_init_failure()
+            instance._on_init_failure()
             raise
-        hook = getattr(instance, "_post_init_hook", None)
-        if hook is None:
-            raise TypeError(
-                f"{cls.__name__} uses PostInitHookMeta but does not implement a "
-                f"_post_init_hook method. Consider inheriting from HasPostInitHook, "
-                f"which enforces this via @abstractmethod."
-            )
-        hook()
+
         return instance
 
 
 class HasPostInitHook(ABC, metaclass=_PostInitHookMeta):
     """
-    Base class for classes that need a hook called after the entire `__init__`
-    chain has completed.
-    Subclasses must implement `_post_init_hook`.
+    Base class for classes that need a hook called after the entire `__init__` chain.
 
-    Uses `PostInitHookMeta` as its metaclass to automatically call the hook after
-    the entire `__init__` chain has completed.
+    Subclasses must implement `_post_init_hook`.
     """
 
     @abstractmethod
     def _post_init_hook(self) -> None:
         """
-        Abstract method that must be implemented by subclasses to define any actions
-        that should happen directly after the class instance is fully initialized.
-
-        Called automatically by the metaclass `PostInitHookMeta` after the entire
-        `__init__` chain has completed.
+        Run actions right after the instance is fully initialized.
         """
         ...
 
     def _on_init_failure(self) -> None:
         """
-        Hook called on the partially initialized instance if its `__init__` chain
-        raises, before the exception propagates to the caller.
+        Handle a failure of the `__init__` chain or of `_post_init_hook`.
 
-        Called from within the `except` block, so `traceback.format_exc()` returns the
-        traceback of the exception.
+        Called while the exception is being handled, before it propagates to the caller.
         Override in subclasses as needed.
         The default implementation is a no-op.
         """
@@ -120,37 +104,42 @@ class SubscriberBase(HasPostInitHook):
     SUBSCRIBE_TO: tuple[type[EventMessageBase], ...] = ()  # override to receive events
     """Override in subclasses to declare which event message types to receive."""
 
+    _event_bus: EventBus
+
+    def __new__(cls, event_bus: EventBus, *args: Any, **kwargs: Any) -> Self:
+        """
+        Create the instance with its event bus already set.
+
+        This way, `_on_init_failure` can shut the system down even if an `__init__`
+        raises before calling `super().__init__`.
+        """
+        instance = super().__new__(cls)
+        instance._event_bus = event_bus
+        return instance
+
     def __init__(self, event_bus: EventBus) -> None:
         """
-        Subscribes to the event message types set via `SUBSCRIBE_TO` with the event bus
-        instance given as an argument.
-
-        Every component is automatically subscribed to receive
-        `ShutdownDecided` event messages.
+        Subscribe to the event message types in `SUBSCRIBE_TO` on the given event bus.
         """
-        self._event_bus: EventBus = event_bus
         self._queue: SimpleQueue[EventMessageBase] = SimpleQueue()
         self._event_loop_thread = Thread(target=self._run, name=type(self).__name__)
         self._event_bus.subscribe(self, *self.SUBSCRIBE_TO, ShutdownDecided)
 
     def _post_init_hook(self) -> None:
         """
-        Start the event loop thread after the full `__init__` chain has completed.
+        Start the event loop thread.
         """
         self._event_loop_thread.start()
 
     def _on_init_failure(self) -> None:
         """
-        Shut the system down if this component's `__init__` chain raises.
+        Shut the system down if constructing this component fails.
 
         Components constructed before this one have already started their threads,
         which would otherwise wait for event messages forever and keep the process
         from exiting.
         """
-        event_bus: EventBus | None = getattr(self, "_event_bus", None)
-        if event_bus is None:  # failed before subscribing to an event bus
-            return
-        event_bus.publish(
+        self._event_bus.publish(
             ShutdownDecided(
                 reason=Reason(
                     f"{type(self).__name__} failed to initialize:\n{format_exc()}"
@@ -183,18 +172,15 @@ class SubscriberBase(HasPostInitHook):
     def receive(self, event_message: EventMessageBase) -> None:
         """
         Allows external callers to deliver event messages to this system component.
-        Implementation of the `SubscriberLike` `.receive` protocol method.
 
-        The caller is only blocked for the duration of a `SimpleQueue.put` call.
-        The actual processing happens on this component's own thread via the
-        `._event_loop`.
+        Returns immediately; the event message is processed later on this component's
+        own thread.
         """
         self._queue.put(event_message)
 
     def emit(self, event_message: EventMessageBase) -> None:
         """
-        Convenience wrapper for publishing an event message through the same event
-        bus instance this component subscribes to for receiving event messages.
+        Publish an event message on this component's event bus.
         """
         self._event_bus.publish(event_message)
 
@@ -230,8 +216,7 @@ class SubscriberBase(HasPostInitHook):
 
     def _teardown(self) -> None:
         """
-        Hook for component-specific cleanup after the event loop in the `._event_loop`
-        method exits.
+        Hook for component-specific cleanup after the event loop exits.
 
         The cleanup behavior defined here will still run on the component's thread.
         Override in subclasses as needed.
@@ -242,33 +227,28 @@ class SubscriberBase(HasPostInitHook):
     @abstractmethod
     def _on_event(self, event_message: EventMessageBase) -> None:
         """
-        Called to process a single event message. Subclasses must implement this
-        to define their event handling logic.
+        Process a single event message.
 
-        The recommended pattern for implementing this method is to use a match-case
-        statement that routes each event message type to a dedicated handler method,
-        such that this method only serves as a clean dispatch hub to keep code
-        maintainable.
+        Subclasses must implement this to define their event handling logic.
         """
         ...
 
 
 class ConnectableSubscriberBase(SubscriberBase):
     """
-    Abstract base class for system components that react to event messages and
-    manage an external connection.
+    Abstract base class for system components that manage an external connection.
 
-    Connects during initialization (after subscribing to the event bus) and disconnects
-    during teardown.
+    Connects once the instance is fully initialized, before its thread starts, and
+    disconnects after teardown.
     Subclasses must implement `._connect` and `._disconnect`.
     """
 
-    def __init__(self, event_bus: EventBus) -> None:
+    def _post_init_hook(self) -> None:
         """
-        Subscribe to the event bus, then establish the external connection.
+        Connect, then start the event loop thread.
         """
-        super().__init__(event_bus)
         self._connect()
+        super()._post_init_hook()
 
     @abstractmethod
     def _connect(self) -> None:
@@ -288,9 +268,7 @@ class ConnectableSubscriberBase(SubscriberBase):
 
     def _event_loop(self) -> None:
         """
-        Wraps the parent event loop in a `try/finally` to guarantee that `._disconnect`
-        is called after the event loop exits, even if it terminates due to an unhandled
-        exception.
+        Run the event loop, then call `._disconnect`, even if the event loop raised.
         """
         try:
             super()._event_loop()

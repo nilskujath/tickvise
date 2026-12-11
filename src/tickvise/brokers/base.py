@@ -65,13 +65,13 @@ class BrokerConnectorBase(ConnectableSubscriberBase):
 
     def __init__(self, event_bus: EventBus, instruments: set[InstrumentBase]) -> None:
         """
-        Set up the broker connector with its managed instruments, connect to the
-        broker, and emit the current account state.
+        Set up the broker connector with its managed instruments.
 
-        This necessitates that strategies must be constructed before broker connectors
-        so that they are already subscribed to the event bus when `_emit_account_state`
-        emits synthetic events during initialization. Otherwise, strategies will miss
-        the initial position and working order state.
+        Connecting and emitting the account state follow once the instance is fully
+        initialized (see `_post_init_hook`). Strategies must therefore be constructed
+        before broker connectors so that they are already subscribed to the event bus
+        when `_emit_account_state` emits synthetic events. Otherwise, strategies will
+        miss the initial position and working order state.
 
         Parameters:
             event_bus:
@@ -79,12 +79,14 @@ class BrokerConnectorBase(ConnectableSubscriberBase):
             instruments:
                 Set of instruments managed by this broker connector.
         """
-        # `_instruments` must be set before `super().__init__` because
-        # `super().__init__` calls `_connect()`, which may use them.
-        self._instruments = instruments
         super().__init__(event_bus)
-        # `_emit_account_state()` must be called after `super().__init__`
-        # because it emits events, which requires the event bus set up by `super()`.
+        self._instruments = instruments
+
+    def _post_init_hook(self) -> None:
+        """
+        Connect, start the event loop thread, then emit the account state.
+        """
+        super()._post_init_hook()
         self._emit_account_state()
 
     @abstractmethod

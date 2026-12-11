@@ -146,9 +146,6 @@ class SimulatedBrokerConnector(BrokerConnectorBase):
         """
         Initialize the simulated broker connector.
 
-        State must be initialized before `super().__init__` because the parent's
-        constructor calls `_connect()` and `_emit_account_state()`, which may access it.
-
         Parameters:
             event_bus:
                 Must be a `BacktestEventBus` instance; a `TypeError` is raised
@@ -168,6 +165,8 @@ class SimulatedBrokerConnector(BrokerConnectorBase):
                 f"got {type(event_bus).__name__}"
             )
 
+        super().__init__(event_bus, instruments)
+
         # fmt: off
         self._commission_model = commission_model or (
             lambda inst, qty, price: EncodedMonetaryAmount(0)
@@ -175,8 +174,6 @@ class SimulatedBrokerConnector(BrokerConnectorBase):
         self._working_orders:   dict[OrderId, OrderRequest]    = {}
         self._positions:        dict[InstrumentBase, Position] = {}
         # fmt: on
-
-        super().__init__(event_bus, instruments)
 
     def _connect(self) -> None:
         """No-op. There is no external broker to connect to."""
