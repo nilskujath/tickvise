@@ -1,0 +1,42 @@
+<style>
+.tv-ev{--fg:var(--md-default-fg-color,#1f2328);--fg2:var(--md-default-fg-color--light,#57606a);
+--line:var(--md-default-fg-color--lightest,#e5e7ea);--bg:var(--md-default-bg-color,#fff);
+--md:#3d7fd9;--dr:#8e6ad8;--rq:#c9861a;--rs:#3a9a5b;--rt:#cf4f8f;
+margin:1.5em 0;font-family:var(--md-text-font-family,system-ui),system-ui,sans-serif}
+.tv-ev table.tv-t{display:table;width:100%;border-collapse:collapse;margin:0;font-size:.62rem;border:0;border-radius:0}
+.tv-ev td{padding:.2em .9em .2em 0;vertical-align:baseline;color:var(--md-typeset-color,var(--fg));border:0}
+.tv-ev tr.cat td{padding:1.1em 0 .35em;color:var(--fg);font-weight:600;font-size:.6rem;border-bottom:1px solid var(--line)}
+.tv-ev tr.cat:first-child td{padding-top:0}
+.tv-ev tr.cat td::before{content:"";display:inline-block;width:.55em;height:.55em;border-radius:50%;margin-right:.55em;vertical-align:.1em;background:var(--c)}
+.tv-ev td.n{white-space:nowrap;width:1%}
+.tv-ev a.ev{font-family:var(--md-code-font-family,ui-monospace),ui-monospace,Menlo,monospace;font-size:.45rem;
+color:var(--fg);background:var(--bg);border:.13em solid var(--c);border-radius:999px;padding:.08em .65em;text-decoration:none}
+.tv-ev a.ev:hover{background:var(--c);color:#fff}
+.tv-ev .md{--c:var(--md)}.tv-ev .dr{--c:var(--dr)}.tv-ev .rq{--c:var(--rq)}.tv-ev .rs{--c:var(--rs)}.tv-ev .rt{--c:var(--rt)}.tv-ev .sy{--c:var(--fg2)}
+@media (max-width:700px){.tv-ev tr:not(.cat) td{display:block;width:auto;padding:.2em 0}.tv-ev td.n{padding-top:.7em}}
+</style>
+<div class="tv-ev" role="region" aria-label="Domain events by category"><table class="tv-t"><tbody>
+<tr class="cat md"><td colspan="2">Market data events</td></tr>
+<tr class="md"><td class="n"><a class="ev" href="../../reference/core/events/#tickvise.core.events.NewQuote">NewQuote</a></td><td>The best bid or best ask has changed in price or size for a given instrument.</td></tr>
+<tr class="md"><td class="n"><a class="ev" href="../../reference/core/events/#tickvise.core.events.NewTrade">NewTrade</a></td><td>A new trade has happened for a given instrument.</td></tr>
+<tr class="md"><td class="n"><a class="ev" href="../../reference/core/events/#tickvise.core.events.NewBar">NewBar</a></td><td>A new OHLCV price bar has completed for a given instrument and clock-based bar aggregation interval.</td></tr>
+<tr class="cat dr"><td colspan="2">Datafeed request events</td></tr>
+<tr class="dr"><td class="n"><a class="ev" href="../../reference/core/events/#tickvise.core.events.DataStreamRequest">DataStreamRequest</a></td><td>A strategy requests the datafeed connector to start streaming a given type of market data for a given instrument.</td></tr>
+<tr class="dr"><td class="n"><a class="ev" href="../../reference/core/events/#tickvise.core.events.StopDataStreamRequest">StopDataStreamRequest</a></td><td>A strategy requests the datafeed connector to stop streaming a given type of market data for a given instrument.</td></tr>
+<tr class="cat rq"><td colspan="2">Broker request events</td></tr>
+<tr class="rq"><td class="n"><a class="ev" href="../../reference/core/events/#tickvise.core.events.OrderRequest">OrderRequest</a></td><td>A strategy requests to submit an order for a given instrument.</td></tr>
+<tr class="rq"><td class="n"><a class="ev" href="../../reference/core/events/#tickvise.core.events.CancellationRequest">CancellationRequest</a></td><td>A strategy requests to cancel a previously submitted order.</td></tr>
+<tr class="cat rs"><td colspan="2">Broker response events</td></tr>
+<tr class="rs"><td class="n"><a class="ev" href="../../reference/core/events/#tickvise.core.events.OrderSubmitted">OrderSubmitted</a></td><td>An order has been accepted by the broker and is now live on the market.</td></tr>
+<tr class="rs"><td class="n"><a class="ev" href="../../reference/core/events/#tickvise.core.events.OrderRejected">OrderRejected</a></td><td>An order has been rejected by the broker.</td></tr>
+<tr class="rs"><td class="n"><a class="ev" href="../../reference/core/events/#tickvise.core.events.OrderCancelled">OrderCancelled</a></td><td>An order has been cancelled successfully by the broker and is thus no longer live in the market.</td></tr>
+<tr class="rs"><td class="n"><a class="ev" href="../../reference/core/events/#tickvise.core.events.CancellationRejected">CancellationRejected</a></td><td>A cancellation request has been rejected by the broker; the order should be assumed to be still live on the market.</td></tr>
+<tr class="rs"><td class="n"><a class="ev" href="../../reference/core/events/#tickvise.core.events.Fill">Fill</a></td><td>An order has been (partially or fully) filled.</td></tr>
+<tr class="rs"><td class="n"><a class="ev" href="../../reference/core/events/#tickvise.core.events.CostReport">CostReport</a></td><td>The broker has charged commissions and fees for a fill.</td></tr>
+<tr class="rs"><td class="n"><a class="ev" href="../../reference/core/events/#tickvise.core.events.OrderExpired">OrderExpired</a></td><td>An order has expired and is no longer live on the market.</td></tr>
+<tr class="cat rt"><td colspan="2">Broker account restoration events</td></tr>
+<tr class="rt"><td class="n"><a class="ev" href="../../reference/core/events/#tickvise.core.events.PositionRestored">PositionRestored</a></td><td>The broker reports a position the account already holds in a given instrument when the broker connector connects.</td></tr>
+<tr class="rt"><td class="n"><a class="ev" href="../../reference/core/events/#tickvise.core.events.OrderRestored">OrderRestored</a></td><td>The broker reports an order that is already live on the market for the account when the broker connector connects.</td></tr>
+<tr class="cat sy"><td colspan="2">System events</td></tr>
+<tr class="sy"><td class="n"><a class="ev" href="../../reference/core/events/#tickvise.core.events.ShutdownDecided">ShutdownDecided</a></td><td>A component has decided to shut the entire system down; every component stops once it receives it.</td></tr>
+</tbody></table></div>

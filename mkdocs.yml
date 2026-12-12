@@ -34,7 +34,7 @@ copyright: >-
 nav:
 - Home: index.md
 - Documentation:
-  - documentation/overview.md
+  - documentation/architecture.md
 - Reference:
   - Overview: reference/overview.md
   - analysis:
