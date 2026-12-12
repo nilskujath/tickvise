@@ -10,10 +10,20 @@ color: var(--md-default-fg-color);">
 
 <p style="text-align: center; font-size: 1.5em; color: var(--md-default-fg-color); 
 margin-top: 0; margin-bottom: 60px;">
-    Event-driven, Low-latency Algorithmic Trading Infrastructure <br> Designed for Non-colocated Retail Setups
+    The Trading Infrastructure Toolkit for Python
 </p>
 
 
-<div markdown="0">
+
+<div class="tv-cards" markdown="0">
+<div class="tv-card">
+<h3>Event-Driven Design</h3>
+<p>Build your own trading stack from small, swappable components.</p>
 --8<-- "docs/assets/architecture-v9.svg"
+</div>
+<div class="tv-card">
+<h3>Advanced Latency Modelling</h3>
+<p>Backtest with the delays your data and orders really face.</p>
+--8<-- "docs/assets/latency-chain.svg"
+</div>
 </div>

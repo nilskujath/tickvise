@@ -167,3 +167,39 @@ significantly, so we override it here to keep code blocks consistent.
   padding-bottom: .4em;
   border-bottom: .05rem solid var(--md-default-fg-color--lightest);
 }
+
+
+/* —————————————————————————————————————————————————————————————————————————————————————
+LANDING PAGE CARDS
+*/
+
+.md-typeset .tv-cards {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1.2rem;
+}
+@media screen and (max-width: 60em) {
+    .md-typeset .tv-cards { grid-template-columns: minmax(0, 1fr); }
+}
+.md-typeset .tv-card {
+    background: var(--md-code-bg-color);
+    border-radius: .2rem;
+    padding: 1.2rem 1.4rem;
+    display: flex;
+    flex-direction: column;
+}
+.md-typeset .tv-card h3 {
+    margin: 0;
+    text-align: center;
+    font-size: 1rem;
+    font-weight: normal;
+}
+.md-typeset .tv-card p {
+    margin: .3rem 0 .8rem;
+    text-align: center;
+    font-size: .75rem;
+    color: var(--md-default-fg-color--light);
+}
+.md-typeset .tv-card svg {
+    margin: auto 0;
+}
