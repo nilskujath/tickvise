@@ -8,17 +8,17 @@ setups**.
 --8<-- "docs/assets/architecture-v9.svg"
 </div>
 
+This page is meant to give you the big picture of TickVise while also providing a
+guided tour through the codebase (see the "Read the Code" boxes).
+
 
 ## Event-driven Design
 
-TickVise models the trading domain via the types of events that can occur in it.
-We consider the following events:
-
-<div markdown="0">
---8<-- "docs/assets/events-table.html"
-</div>
-
-These events are exchanged between system components via a shared event bus. 
+TickVise models the trading domain via the types of events that can occur in it,
+such as a new price bar completing, a strategy requesting to place an order on the
+market, or an order being filled.
+Event messages about the occurrence of these events are exchanged between system 
+components via a shared event bus. 
 Each component subscribes to the types of event messages it wants to receive and 
 publishes its own event messages to the event bus, which then delivers them to all 
 subscribed components.
