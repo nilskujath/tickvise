@@ -1,14 +1,15 @@
 # Architecture
 
-TickVise is designed to run **multiple strategies** across markets and time 
-frames while being optimized for **low-latency** trading on **non-colocated retail 
+TickVise is designed to run **multiple strategies** across markets and time
+frames while being optimized for **low-latency** trading on **non-colocated retail
 setups**.
-
-## Event-driven Design
 
 <div markdown="0">
 --8<-- "docs/assets/architecture-v9.svg"
 </div>
+
+
+## Event-driven Design
 
 TickVise models the trading domain via the types of events that can occur in it.
 We consider the following events:
@@ -16,8 +17,6 @@ We consider the following events:
 <div markdown="0">
 --8<-- "docs/assets/events-table.html"
 </div>
-
-
 
 These events are exchanged between system components via a shared event bus. 
 Each component subscribes to the types of event messages it wants to receive and 

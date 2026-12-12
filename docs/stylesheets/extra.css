@@ -160,3 +160,10 @@ significantly, so we override it here to keep code blocks consistent.
   margin: 0 !important;
   border: none !important;
 }
+
+/* Section headings: more space above, rule below (reference object headings excluded) */
+.md-typeset h2:not(.doc-heading) {
+  margin-top: 2.8em;
+  padding-bottom: .4em;
+  border-bottom: .05rem solid var(--md-default-fg-color--lightest);
+}
