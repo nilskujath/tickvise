@@ -50,6 +50,12 @@ hide:
 
     [:material-link-variant: View `recorders` package API](recorders/base.md)
 
+-   __simulation__&nbsp;&nbsp;
+
+    ---
+
+    [:material-link-variant: View `simulation` package API](simulation/exchange.md)
+
 -   __strategies__&nbsp;&nbsp;
 
     ---
