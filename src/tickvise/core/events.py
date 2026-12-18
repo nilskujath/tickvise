@@ -96,31 +96,40 @@ class NewBar(EventMessageBase, InstrumentRelated):
 @dataclass(frozen=True, kw_only=True)
 class NewTrade(EventMessageBase, InstrumentRelated):
     """
-    A trade has happened.
+    A trade has happened at a trading venue.
+
+    An incoming order that trades against several price levels results in one trade
+    per price level.
     """
 
     # fmt: off
-    exchange_time:  EncodedTimestamp
+    exchange_time:         EncodedTimestamp
     """
     Time of the trade as reported by the trading venue.
     """
+    provider_receipt_time: EncodedTimestamp | None = None
+    """
+    Time the data provider received the trade from the trading venue.
 
-    price:          EncodedPrice
-    size:           TradeSize
-    aggressor_side: AggressorSide | None = None
+    `None` if the source doesn't report it.
+    """
+
+    price:                 EncodedPrice
+    size:                  TradeSize
+    aggressor_side:        AggressorSide | None = None
     """
     Side of the liquidity-taking order; `None` if the source doesn't report it (e.g.,
     for auction or off-exchange trades).
     """
-    venue:          Exchange | None = None
+    venue:                 Exchange | None = None
     """
     Venue where the trade happened; `None` if the source doesn't report it (e.g.,
     anonymized consolidated feeds).
     """
 
-    data_source:    DataSource
+    data_source:           DataSource
 
-    is_historical:  bool = False
+    is_historical:         bool = False
     """
     Same meaning as for [`NewBar`](events.md#tickvise.core.events.NewBar).
     """
@@ -130,49 +139,61 @@ class NewTrade(EventMessageBase, InstrumentRelated):
 @dataclass(frozen=True, kw_only=True)
 class NewQuote(EventMessageBase, InstrumentRelated):
     """
-    The best bid or ask (price or size) has changed.
+    The top of the book at the end of an exchange event.
 
-    Each quote carries the complete new top of the book (both sides), not only the
-    side that changed.
+    An exchange event is everything the trading venue reports as the result of one
+    action that can be taken at the exchange (e.g., an incoming order that trades
+    against several price levels is one exchange event and results in several reported
+    trades and top of book changes).
+    A `NewQuote` event signals that an exchange event changed the price or size of the
+    best bid or ask, and it follows the event's trades.
+    Each quote carries the complete top of the book (both sides), even if only one side
+    has changed in price or size.
     """
 
     # fmt: off
-    exchange_time:  EncodedTimestamp
+    exchange_time:         EncodedTimestamp
     """
     Time of the change as reported by the trading venue.
     """
+    provider_receipt_time: EncodedTimestamp | None = None
+    """
+    Time the data provider received the change from the trading venue.
 
-    bid_price:      EncodedPrice | None
+    `None` if the source doesn't report it.
+    """
+
+    bid_price:             EncodedPrice | None
     """
     Price of the best bid; `None` if the bid side is empty.
     """
-    bid_size:       BidSize | None
+    bid_size:              BidSize | None
     """
     Size of the best bid; `None` if the bid side is empty.
     """
-    bid_venue:      Exchange | None = None
+    bid_venue:             Exchange | None = None
     """
     Venue of the best bid; `None` if the source doesn't report it (e.g., anonymized
     consolidated feeds) or the bid side is empty.
     """
 
-    ask_price:      EncodedPrice | None
+    ask_price:             EncodedPrice | None
     """
     Price of the best ask; `None` if the ask side is empty.
     """
-    ask_size:       AskSize | None
+    ask_size:              AskSize | None
     """
     Size of the best ask; `None` if the ask side is empty.
     """
-    ask_venue:      Exchange | None = None
+    ask_venue:             Exchange | None = None
     """
     Venue of the best ask; `None` if the source doesn't report it (e.g., anonymized
     consolidated feeds) or the ask side is empty.
     """
 
-    data_source:    DataSource
+    data_source:           DataSource
 
-    is_historical:  bool = False
+    is_historical:         bool = False
     """
     Same meaning as for [`NewBar`](events.md#tickvise.core.events.NewBar).
     """
@@ -267,6 +288,21 @@ class StopDataStreamRequest(EventMessageBase, InstrumentRelated):
     """
     Interval of the bars; required for bars, `None` otherwise.
     """
+    # fmt: on
+
+
+@dataclass(frozen=True, kw_only=True)
+class DataStreamRejected(EventMessageBase, InstrumentRelated):
+    """
+    A data stream request has been rejected by the market data source.
+    """
+
+    # fmt: off
+    source_request: DataStreamRequest
+    """
+    The data stream request that was rejected.
+    """
+    reason:         Reason
     # fmt: on
 
 
