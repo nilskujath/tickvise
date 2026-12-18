@@ -12,11 +12,11 @@
 {% import "language.html.jinja" as lang with context %}
 
 {% if "class-attribute" in attribute.labels %}
-  {#- Custom rendering for class attributes: heading + docstring + sourcecode block -#}
+  {#- Custom rendering for class attributes: heading + docstring + collapsed sourcecode block -#}
   {% include "_base/attribute.html.jinja" %}
 
   {% if config.show_source and attribute.source %}
-  <details class="sourcecode" open>
+  <details class="sourcecode">
     <summary>Source</summary>
     {{ attribute.source|highlight(language="python", linestart=attribute.lineno or 0, linenums=True) }}
   </details>

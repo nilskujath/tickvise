@@ -1,7 +1,7 @@
 <style>
 .tv-ev{--fg:var(--md-default-fg-color,#1f2328);--fg2:var(--md-default-fg-color--light,#57606a);
 --line:var(--md-default-fg-color--lightest,#e5e7ea);--bg:var(--md-default-bg-color,#fff);
---md:#3d7fd9;--dr:#8e6ad8;--rq:#c9861a;--rs:#3a9a5b;--rt:#cf4f8f;
+--md:#3d7fd9;--dr:#8e6ad8;--ds:#2a9d9d;--rq:#c9861a;--rs:#3a9a5b;--rt:#cf4f8f;
 margin:1.5em 0;font-family:var(--md-text-font-family,system-ui),system-ui,sans-serif}
 .tv-ev table.tv-t{display:table;width:100%;border-collapse:collapse;margin:0;font-size:.62rem;border:0;border-radius:0}
 .tv-ev td{padding:.2em .9em .2em 0;vertical-align:baseline;color:var(--md-typeset-color,var(--fg));border:0}
@@ -11,17 +11,19 @@ margin:1.5em 0;font-family:var(--md-text-font-family,system-ui),system-ui,sans-s
 .tv-ev a.ev{font-family:var(--md-code-font-family,ui-monospace),ui-monospace,Menlo,monospace;font-size:.45rem;
 color:var(--fg);background:var(--bg);border:.13em solid var(--c);border-radius:999px;padding:.08em .65em;text-decoration:none}
 .tv-ev a.ev:hover{background:var(--c);color:#fff}
-.tv-ev .md{--c:var(--md)}.tv-ev .dr{--c:var(--dr)}.tv-ev .rq{--c:var(--rq)}.tv-ev .rs{--c:var(--rs)}.tv-ev .rt{--c:var(--rt)}.tv-ev .sy{--c:var(--fg2)}
+.tv-ev .md{--c:var(--md)}.tv-ev .dr{--c:var(--dr)}.tv-ev .ds{--c:var(--ds)}.tv-ev .rq{--c:var(--rq)}.tv-ev .rs{--c:var(--rs)}.tv-ev .rt{--c:var(--rt)}.tv-ev .sy{--c:var(--fg2)}
 @media (max-width:700px){.tv-ev tr:not(.cat) td{display:block;width:auto;padding:.2em 0}.tv-ev td.n{padding-top:.7em}}
 </style>
 <div class="tv-ev" role="region" aria-label="Domain events by category"><table class="tv-t"><tbody>
 <tr class="cat md"><td colspan="2">Market data events</td></tr>
-<tr class="md"><td class="n"><a class="ev" href="../../reference/core/events/#tickvise.core.events.NewQuote">NewQuote</a></td><td>The best bid or best ask has changed in price or size for a given instrument.</td></tr>
-<tr class="md"><td class="n"><a class="ev" href="../../reference/core/events/#tickvise.core.events.NewTrade">NewTrade</a></td><td>A new trade has happened for a given instrument.</td></tr>
+<tr class="md"><td class="n"><a class="ev" href="../../reference/core/events/#tickvise.core.events.NewQuote">NewQuote</a></td><td>The top of the book at the end of an exchange event.</td></tr>
+<tr class="md"><td class="n"><a class="ev" href="../../reference/core/events/#tickvise.core.events.NewTrade">NewTrade</a></td><td>A trade has happened at a trading venue.</td></tr>
 <tr class="md"><td class="n"><a class="ev" href="../../reference/core/events/#tickvise.core.events.NewBar">NewBar</a></td><td>A new OHLCV price bar has completed for a given instrument and clock-based bar aggregation interval.</td></tr>
 <tr class="cat dr"><td colspan="2">Datafeed request events</td></tr>
 <tr class="dr"><td class="n"><a class="ev" href="../../reference/core/events/#tickvise.core.events.DataStreamRequest">DataStreamRequest</a></td><td>A strategy requests the datafeed connector to start streaming a given type of market data for a given instrument.</td></tr>
 <tr class="dr"><td class="n"><a class="ev" href="../../reference/core/events/#tickvise.core.events.StopDataStreamRequest">StopDataStreamRequest</a></td><td>A strategy requests the datafeed connector to stop streaming a given type of market data for a given instrument.</td></tr>
+<tr class="cat ds"><td colspan="2">Datafeed response events</td></tr>
+<tr class="ds"><td class="n"><a class="ev" href="../../reference/core/events/#tickvise.core.events.DataStreamRejected">DataStreamRejected</a></td><td>A data stream request has been rejected by the market data source.</td></tr>
 <tr class="cat rq"><td colspan="2">Broker request events</td></tr>
 <tr class="rq"><td class="n"><a class="ev" href="../../reference/core/events/#tickvise.core.events.OrderRequest">OrderRequest</a></td><td>A strategy requests to submit an order for a given instrument.</td></tr>
 <tr class="rq"><td class="n"><a class="ev" href="../../reference/core/events/#tickvise.core.events.CancellationRequest">CancellationRequest</a></td><td>A strategy requests to cancel a previously submitted order.</td></tr>

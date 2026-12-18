@@ -4,13 +4,6 @@ TickVise is designed to run **multiple strategies** across markets and time
 frames while being optimized for **low-latency** trading on **non-colocated retail
 setups**.
 
-<div markdown="0">
---8<-- "docs/assets/architecture-v9.svg"
-</div>
-
-This page is meant to give you the big picture of TickVise while also providing a
-guided tour through the codebase (see the "Read the Code" boxes).
-
 
 ## Event-driven Design
 
@@ -49,9 +42,38 @@ of the historical data and the fidelity of the simulated broker's execution mode
     [`subscriber`](../reference/core/subscriber.md).
 
 
-## Broker Connectors
+## Datafeed Connectors
 
-### Overview
+A datafeed connector is a system component that receives requests from strategy
+components to start or stop streams of market data for an instrument, passes them on to
+its connected data provider, and publishes the market data it receives from the data
+provider as events to the event bus.
+Datafeed connectors are meant to serve as the interface between our system and an
+external data provider API (e.g., Databento), but they can also simulate a data provider
+by replaying historical market data.
+
+<div markdown="0">
+--8<-- "docs/assets/datafeed-path.svg"
+</div>
+
+TickVise works with three kinds of market data.
+Every trade becomes a `NewTrade` event, and an incoming order that trades against
+several price levels results in one `NewTrade` per price level.
+Every exchange event (everything the exchange reports as the result of one action
+that can be taken at it) ends with one `NewQuote` event if the exchange event changed 
+the price or size of the best bid or ask.
+A `NewBar` event summarizes the trades of a fixed interval (e.g., one minute) by their
+open, high, low and close prices and their traded volume.
+
+??? abstract "Read the Code"
+
+    The [`tickvise.datafeeds.base`](../reference/datafeeds/base.md) module defines the
+    base class every datafeed connector inherits from.
+    I recommend that you read its reference page to understand the obligations it places
+    on every datafeed connector.
+
+
+## Broker Connectors
 
 A broker connector is a system component that receives requests from strategy 
 components to submit or cancel orders on the market and reports the broker's responses
@@ -89,13 +111,22 @@ source of truth for the account state and the system simple and robust.
 ## Strategy Components
 
 
-## Datafeed Connectors
-
-
-## Recorder Components
-
-
 ## Charting and Analysis
 
 
 ## System Orchestration
+
+
+## Simulated Trading
+
+To simulate trading faithfully, we need to model the latencies present in live trading.
+When an event occurs on the exchange, such as a trade, the strategy components only
+learn about it after a delay, as the market data has to travel from the exchange via
+the data provider to our server (see the market data latency path in the chart below).
+A strategy component then needs time to compute its reaction, e.g., to decide to
+submit an order (strategy latency path), and the resulting order request again needs
+time to travel via the broker back to the exchange (request latency path).
+By the time the order arrives, the order book has likely moved on, with new quotes
+posted and further trades executed.
+A faithful simulation must take these delays into account to model the order's
+execution as accurately as possible.

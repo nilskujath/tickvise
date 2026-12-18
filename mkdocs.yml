@@ -41,7 +41,7 @@ nav:
     - roundtrips: reference/analysis/roundtrips.md
   - brokers:
     - base: reference/brokers/base.md
-    - commissions: reference/brokers/commissions.md
+    - old_simulated: reference/brokers/old_simulated.md
     - simulated: reference/brokers/simulated.md
   - charting:
     - config: reference/charting/config.md
@@ -56,7 +56,6 @@ nav:
     - types: reference/core/types.md
   - datafeeds:
     - base: reference/datafeeds/base.md
-    - simulated: reference/datafeeds/simulated.md
   - indicators:
     - bar_fields: reference/indicators/bar_fields.md
     - base: reference/indicators/base.md
@@ -64,6 +63,8 @@ nav:
   - recorders:
     - base: reference/recorders/base.md
     - pickle_recorder: reference/recorders/pickle_recorder.md
+  - simulation:
+    - exchange: reference/simulation/exchange.md
   - strategies:
     - base: reference/strategies/base.md
     - example_strategies: reference/strategies/example_strategies.md
@@ -106,6 +107,7 @@ theme:
 
 plugins:
 - search
+- privacy  # self-hosts external assets (Google Fonts) for offline serving
 - glightbox  # Fullscreen image lightbox on click
 - mkdocstrings:
     custom_templates: docs/templates
@@ -154,10 +156,6 @@ markdown_extensions:
 - pymdownx.inlinehilite        # Syntax highlighting inside inline code
 - pymdownx.snippets            # include content from other files
 
-# LaTeX math rendering (requires MathJax in extra_javascript)
-- pymdownx.arithmatex:
-    generic: true
-
 - footnotes  # for [^1] style footnotes
 
 
@@ -165,9 +163,7 @@ markdown_extensions:
 # ADDITIONAL JAVASCRIPT AND CSS
 
 extra_javascript:
-- javascripts/mathjax.js
 - javascripts/source_display.js
-- https://unpkg.com/mathjax@3/es5/tex-mml-chtml.js
 
 extra_css:
 - stylesheets/extra.css
