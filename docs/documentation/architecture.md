@@ -42,35 +42,7 @@ of the historical data and the fidelity of the simulated broker's execution mode
     [`subscriber`](../reference/core/subscriber.md).
 
 
-## Datafeed Connectors
 
-A datafeed connector is a system component that receives requests from strategy
-components to start or stop streams of market data for an instrument, passes them on to
-its connected data provider, and publishes the market data it receives from the data
-provider as events to the event bus.
-Datafeed connectors are meant to serve as the interface between our system and an
-external data provider API (e.g., Databento), but they can also simulate a data provider
-by replaying historical market data.
-
-<div markdown="0">
---8<-- "docs/assets/datafeed-path.svg"
-</div>
-
-TickVise works with three kinds of market data.
-Every trade becomes a `NewTrade` event, and an incoming order that trades against
-several price levels results in one `NewTrade` per price level.
-Every exchange event (everything the exchange reports as the result of one action
-that can be taken at it) ends with one `NewQuote` event if the exchange event changed 
-the price or size of the best bid or ask.
-A `NewBar` event summarizes the trades of a fixed interval (e.g., one minute) by their
-open, high, low and close prices and their traded volume.
-
-??? abstract "Read the Code"
-
-    The [`tickvise.datafeeds.base`](../reference/datafeeds/base.md) module defines the
-    base class every datafeed connector inherits from.
-    I recommend that you read its reference page to understand the obligations it places
-    on every datafeed connector.
 
 
 ## Broker Connectors
@@ -107,15 +79,68 @@ source of truth for the account state and the system simple and robust.
     I recommend that you read its reference page to understand the obligations it places
     on every broker connector.
 
+## Datafeed Connectors
+
+A datafeed connector is a system component that receives requests from strategy
+components to start or stop streams of market data for an instrument, passes them on to
+its connected data provider, and publishes the market data it receives from the data
+provider as events to the event bus.
+Datafeed connectors are meant to serve as the interface between our system and an
+external data provider API (e.g., Databento), but they can also simulate a data provider
+by replaying historical market data.
+
+<div markdown="0">
+--8<-- "docs/assets/datafeed-path.svg"
+</div>
+
+TickVise works with three kinds of market data.
+Every trade becomes a `NewTrade` event, and an incoming order that trades against
+several price levels results in one `NewTrade` per price level.
+Every exchange event (everything the exchange reports as the result of one action
+that can be taken at it) ends with one `NewQuote` event if the exchange event changed
+the price or size of the best bid or ask.
+A `NewBar` event summarizes the trades of a fixed interval (e.g., one minute) by their
+open, high, low and close prices and their traded volume.
+
+??? abstract "Read the Code"
+
+    The [`tickvise.datafeeds.base`](../reference/datafeeds/base.md) module defines the
+    base class every datafeed connector inherits from.
+    I recommend that you read its reference page to understand the obligations it places
+    on every datafeed connector.
 
 ## Strategy Components
 
 
-## Charting and Analysis
-
-
 ## System Orchestration
 
+A trading system is a plain Python script that creates an event bus and then the system
+components on it.
+What matters is that the strategy is only connected after both the broker and datafeed 
+are already connected:
+
+```python
+event_bus = EventBus()
+IBBrokerConnector(event_bus)
+DatabentoDatafeedConnector(event_bus)
+MyStrategy(event_bus, instruments={mnq})
+```
+
+In a simulation, both connectors talk to a simulated exchange that replays historical
+market data.
+What matters here is that the simulated exchange instance is created before the broker 
+and datafeed are connected.
+After the strategy (or strategies) have been initialized, the exchange's 
+`run_simulation` needs to be called to start the backtest.
+
+```python
+event_bus = EventBus()
+exchange = SimulatedExchange(dbn_mbp1_market_replay(path, mnq), event_bus)
+SimulatedBrokerConnector(event_bus, exchange)
+SimulatedDatafeedConnector(event_bus, exchange)
+MyStrategy(event_bus, instruments={mnq})
+exchange.run_simulation()
+```
 
 ## Simulated Trading
 
@@ -130,3 +155,5 @@ By the time the order arrives, the order book has likely moved on, with new quot
 posted and further trades executed.
 A faithful simulation must take these delays into account to model the order's
 execution as accurately as possible.
+
+## Charting and Analysis

@@ -8,6 +8,8 @@ from ..core.eventbus import EventBus
 from ..core.events import (
     CancellationRejected,
     CancellationRequest,
+    DataStreamRejected,
+    DataStreamRequest,
     EventMessageBase,
     NewBar,
     NewQuote,
@@ -16,8 +18,11 @@ from ..core.events import (
     OrderRejected,
     OrderRequest,
     OrderSubmitted,
+    ShutdownDecided,
+    StopDataStreamRequest,
 )
-from ..core.types import OrderId, Quantity, Reason
+from ..core.instruments import InstrumentBase
+from ..core.types import BarInterval, OrderId, Quantity, Reason
 
 Latency = NewType("Latency", int)
 """
@@ -38,9 +43,19 @@ class SimulatedExchange:
     """
 
     # fmt: off
-    MARKET_DATA_LATENCY:            Latency = Latency(0)
+    MARKET_DATA_ARRIVAL_LATENCY:    Latency = Latency(0)
     """
     Latency of market data from the exchange to our datafeed connector.
+    """
+    DATA_PROVIDER_REQUEST_LATENCY:  Latency = Latency(0)
+    """
+    Latency of a request to start or stop a data stream, from our datafeed connector to
+    the data provider.
+    """
+    DATA_PROVIDER_RESPONSE_LATENCY: Latency = Latency(0)
+    """
+    Latency of a response to a data stream request, from the data provider to our
+    datafeed connector.
     """
     TICKVISE_TO_BROKER_LATENCY:     Latency = Latency(0)
     """
@@ -125,11 +140,11 @@ class SimulatedExchange:
         # fmt: on
 
     def __init__(
-        self, feed: Iterator[NewTrade | NewQuote | NewBar], event_bus: EventBus
+        self, market_replay: Iterator[NewTrade | NewQuote | NewBar], event_bus: EventBus
     ) -> None:
-        self._feed: Iterator[NewTrade | NewQuote | NewBar] = feed
+        self._market_replay: Iterator[NewTrade | NewQuote | NewBar] = market_replay
         """
-        Historical market data in the order it happened at the exchange.
+        Market data in the order it happened at the exchange.
         """
         self._event_bus: EventBus = event_bus
         """
@@ -149,6 +164,16 @@ class SimulatedExchange:
         Includes triggered stop-limit orders.
         """
 
+        self._data_streams: set[
+            tuple[
+                InstrumentBase, type[NewTrade | NewQuote | NewBar], BarInterval | None
+            ]
+        ] = set()
+        """
+        Data streams our datafeed connector subscribed to, by instrument, type of market
+        data and, for bars, bar interval.
+        """
+
         self._now: EncodedTimestamp = EncodedTimestamp(0)
         """
         Current exchange time.
@@ -165,39 +190,71 @@ class SimulatedExchange:
         Events with the same arrival time keep the order they were added in.
         """
 
-    def run(self) -> None:
+    def run_simulation(self) -> None:
         """
-        Runs the simulation until the feed is exhausted and nothing is in transit.
+        Runs the simulation until the market replay ends and nothing is in transit.
 
-        Each step handles either the next feed event or the next arrival, whichever
+        It must be called after all system components have been created.
+        It starts once the event bus is idle, so that requests sent at startup are in
+        transit before the first replayed event.
+        Each step handles either the next replayed event or the next arrival, whichever
         comes first.
-        On a tie, the feed event goes first.
+        On a tie, the replayed event goes first.
         Trades with the same time usually come from one incoming order filling against
         several resting orders, which an order or cancel arriving at that time cannot
         take part in.
         This also keeps backtest fills on the pessimistic side.
         After each step, the exchange waits until the event bus is idle, and it stops
         early if the event bus is shutting down.
+        Once the simulation has run to the end, it publishes `ShutdownDecided`.
         """
-        feed_event = next(self._feed, None)
+        self._event_bus.wait_until_idle_or_shutdown()
+        replayed_event = next(self._market_replay, None)
 
-        while feed_event is not None or self._events_in_transit:
-            if feed_event is None:
-                self._on_arrival(self._events_in_transit.pop(0))
-            elif not self._events_in_transit:
-                self._on_feed_event(feed_event)
-                feed_event = next(self._feed, None)
-            elif self._events_in_transit[0].arrival_time < self._event_time(feed_event):
-                self._on_arrival(self._events_in_transit.pop(0))
-            else:
-                self._on_feed_event(feed_event)
-                feed_event = next(self._feed, None)
-
-            self._event_bus.wait_until_idle_or_shutdown()
+        while replayed_event is not None or self._events_in_transit:
             if self._event_bus.is_shutting_down:
                 return
 
-    def deliver_after(self, event: EventMessageBase, latency: Latency) -> None:
+            if replayed_event is None:
+                self._on_arrival(self._events_in_transit.pop(0))
+            elif not self._events_in_transit:
+                self._on_replayed_event(replayed_event)
+                replayed_event = next(self._market_replay, None)
+            elif self._events_in_transit[0].arrival_time < self._event_time(
+                replayed_event
+            ):
+                self._on_arrival(self._events_in_transit.pop(0))
+            else:
+                self._on_replayed_event(replayed_event)
+                replayed_event = next(self._market_replay, None)
+
+            self._event_bus.wait_until_idle_or_shutdown()
+
+        self._event_bus.publish(
+            ShutdownDecided(reason=Reason("The market replay has ended."))
+        )
+
+    def request_data_stream(self, request: DataStreamRequest) -> None:
+        """
+        Sends a data stream request to the data provider.
+
+        Parameters:
+            request:
+                The data stream request to send.
+        """
+        self._deliver_after(request, self.DATA_PROVIDER_REQUEST_LATENCY)
+
+    def stop_data_stream(self, request: StopDataStreamRequest) -> None:
+        """
+        Sends a stop data stream request to the data provider.
+
+        Parameters:
+            request:
+                The stop data stream request to send.
+        """
+        self._deliver_after(request, self.DATA_PROVIDER_REQUEST_LATENCY)
+
+    def _deliver_after(self, event: EventMessageBase, latency: Latency) -> None:
         """
         Delivers an event to its destination once the latency of its path has passed.
 
@@ -215,28 +272,40 @@ class SimulatedExchange:
             key=lambda event_in_transit: event_in_transit.arrival_time,
         )
 
-    def _on_feed_event(self, feed_event: NewTrade | NewQuote | NewBar) -> None:
+    def _on_replayed_event(self, replayed_event: NewTrade | NewQuote | NewBar) -> None:
         """
-        Handles a feed event at the time it happens at the exchange.
+        Handles a replayed event at the time it happens at the exchange.
 
         Parameters:
-            feed_event:
-                The feed event that happens.
+            replayed_event:
+                The replayed event that happens.
 
         Raises:
             ValueError:
-                If the feed event happens earlier than the current exchange time.
+                If the replayed event happens earlier than the current exchange time.
         """
-        if (event_time := self._event_time(feed_event)) < self._now:
-            raise ValueError(f"Feed event at {event_time} is earlier than {self._now}.")
+        if (event_time := self._event_time(replayed_event)) < self._now:
+            raise ValueError(
+                f"Replayed event at {event_time} is earlier than {self._now}."
+            )
 
         self._now = event_time
 
-        self.deliver_after(feed_event, self.MARKET_DATA_LATENCY)
+        data_stream = (
+            replayed_event.instrument,
+            type(replayed_event),
+            replayed_event.bar_interval if isinstance(replayed_event, NewBar) else None,
+        )
+
+        if data_stream in self._data_streams:
+            self._deliver_after(replayed_event, self.MARKET_DATA_ARRIVAL_LATENCY)
 
     def _on_arrival(self, event_in_transit: _EventInTransit) -> None:
         """
         Handles an event in transit at the time it arrives at its destination.
+
+        `PositionRestored`, `OrderRestored` and `ShutdownDecided` never travel, since a
+        simulation starts clean and shutdown decisions stay within TickVise.
 
         Parameters:
             event_in_transit:
@@ -245,19 +314,23 @@ class SimulatedExchange:
         self._now = event_in_transit.arrival_time
 
         match event := event_in_transit.event:
+            # Requests reach the exchange, which acts on them.
             case OrderRequest():
                 self._receive_order(event)
 
             case CancellationRequest():
                 self._receive_cancellation(event)
 
-            case NewTrade() | NewQuote() | NewBar():
-                raise NotImplementedError(
-                    "Market data reaching our datafeed connector."
-                )
+            case DataStreamRequest():
+                self._receive_data_stream_request(event)
 
+            case StopDataStreamRequest():
+                self._receive_stop_data_stream_request(event)
+
+            # Everything else is on its way to TickVise. Its latency has already passed,
+            # so publishing it now delivers it on time.
             case _:
-                raise NotImplementedError("Reports reaching our broker connector.")
+                self._event_bus.publish(event)
 
     def _receive_order(self, request: OrderRequest) -> None:
         """
@@ -270,7 +343,7 @@ class SimulatedExchange:
                 The order request message submitted to the exchange.
         """
         if (reason := self._order_entry_check_hook(request)) is not None:
-            self.deliver_after(
+            self._deliver_after(
                 OrderRejected(
                     instrument=request.instrument,
                     order_id=request.order_id,
@@ -293,7 +366,7 @@ class SimulatedExchange:
                     request=request, live_since=self._now
                 )
 
-        self.deliver_after(
+        self._deliver_after(
             OrderSubmitted(
                 instrument=request.instrument,
                 order_id=request.order_id,
@@ -318,7 +391,7 @@ class SimulatedExchange:
                 reason = Reason("Order is no longer working.")
 
         if reason is not None:
-            self.deliver_after(
+            self._deliver_after(
                 CancellationRejected(
                     instrument=request.instrument,
                     order_id=request.order_id,
@@ -330,12 +403,60 @@ class SimulatedExchange:
             )
             return
 
-        self.deliver_after(
+        self._deliver_after(
             OrderCancelled(
                 instrument=request.instrument,
                 order_id=request.order_id,
             ),
             Latency(self.EXCHANGE_TO_BROKER_LATENCY + self.BROKER_TO_TICKVISE_LATENCY),
+        )
+
+    def _receive_data_stream_request(self, request: DataStreamRequest) -> None:
+        """
+        Starts a data stream, or reports back why the data provider rejected it.
+
+        Requests for historical data (`history_start` set) are always rejected, since
+        the market replay only moves forward and cannot send what happened before.
+        This is a limit of the simulation, so the check hook cannot lift it.
+
+        Parameters:
+            request:
+                The data stream request sent to the data provider.
+        """
+        if request.history_start is not None:
+            reason: Reason | None = Reason(
+                "Historical data is not supported in simulation."
+            )
+        else:
+            reason = self._data_stream_check_hook(request)
+
+        if reason is not None:
+            self._deliver_after(
+                DataStreamRejected(
+                    instrument=request.instrument,
+                    source_request=request,
+                    reason=reason,
+                ),
+                self.DATA_PROVIDER_RESPONSE_LATENCY,
+            )
+            return
+
+        self._data_streams.add(
+            (request.instrument, request.data_type, request.bar_interval)
+        )
+
+    def _receive_stop_data_stream_request(self, request: StopDataStreamRequest) -> None:
+        """
+        Stops a data stream.
+
+        Does nothing if the data stream is not running.
+
+        Parameters:
+            request:
+                The stop data stream request sent to the data provider.
+        """
+        self._data_streams.discard(
+            (request.instrument, request.data_type, request.bar_interval)
         )
 
     def _order_entry_check_hook(self, request: OrderRequest) -> Reason | None:
@@ -372,23 +493,42 @@ class SimulatedExchange:
         """
         return None
 
-    @staticmethod
-    def _event_time(feed_event: NewTrade | NewQuote | NewBar) -> EncodedTimestamp:
+    def _data_stream_check_hook(self, request: DataStreamRequest) -> Reason | None:
         """
-        Gives the time a feed event happens at the exchange.
+        Hook for the checks the data provider should run before starting a data stream.
+
+        Override in a subclass to model the specific data provider rules to enforce.
+
+        Accepts every data stream request unless overridden.
+
+        Parameters:
+            request:
+                The data stream request to check.
+
+        Returns:
+            The reason to reject the data stream request, or `None` to accept it.
+        """
+        return None
+
+    @staticmethod
+    def _event_time(replayed_event: NewTrade | NewQuote | NewBar) -> EncodedTimestamp:
+        """
+        Gives the time a replayed event happens at the exchange.
 
         A bar happens at the end of its period, once it is complete.
 
         Parameters:
-            feed_event:
-                The feed event to time.
+            replayed_event:
+                The replayed event to time.
 
         Returns:
-            The exchange time of the feed event.
+            The exchange time of the replayed event.
         """
-        match feed_event:
+        match replayed_event:
             case NewTrade() | NewQuote():
-                return feed_event.exchange_time
+                return replayed_event.exchange_time
             case NewBar():
-                period_start = TIMESTAMP_ENCODING.decode(feed_event.period_start)
-                return TIMESTAMP_ENCODING.encode(period_start + feed_event.bar_interval)
+                period_start = TIMESTAMP_ENCODING.decode(replayed_event.period_start)
+                return TIMESTAMP_ENCODING.encode(
+                    period_start + replayed_event.bar_interval
+                )
