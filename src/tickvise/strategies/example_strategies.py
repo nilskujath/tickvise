@@ -9,7 +9,7 @@ from math import isnan
 
 from ..core.events import NewBar
 from ..core.instruments import InstrumentBase
-from ..core.types import Quantity, TradeSide
+from ..core.types import BarInterval, Quantity, TradeSide
 
 from ..indicators.bar_fields import Close
 from ..indicators.moving_averages import SMA
@@ -33,6 +33,8 @@ class SMACrossover(StrategyBase):
             Event bus instance this component subscribes to and publishes through.
         instruments:
             Set of instruments this strategy trades.
+        bar_interval:
+            Bar interval of the bars the strategy trades on.
         fast_period:
             Period for the fast SMA.
         slow_period:
@@ -43,6 +45,7 @@ class SMACrossover(StrategyBase):
         self,
         event_bus: EventBus,
         instruments: set[InstrumentBase],
+        bar_interval: BarInterval,
         fast_period: int = 10,
         slow_period: int = 20,
     ) -> None:
@@ -57,12 +60,14 @@ class SMACrossover(StrategyBase):
                 Event bus instance this component subscribes to and publishes through.
             instruments:
                 Set of instruments this strategy trades.
+            bar_interval:
+                Bar interval of the bars the strategy trades on.
             fast_period:
                 Period for the fast SMA.
             slow_period:
                 Period for the slow SMA.
         """
-        super().__init__(event_bus, instruments)
+        super().__init__(event_bus, instruments, bar_interval)
         self._fast_sma = self.register_indicator(SMA(fast_period, Close()))
         self._slow_sma = self.register_indicator(SMA(slow_period, Close()))
 

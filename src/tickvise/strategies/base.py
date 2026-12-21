@@ -12,6 +12,11 @@ from uuid import uuid4
 from ..core.events import (
     EventMessageBase,
     NewBar,
+    NewQuote,
+    NewTrade,
+    DataStreamRequest,
+    DataStreamRejected,
+    StopDataStreamRequest,
     OrderRequest,
     CancellationRequest,
     OrderSubmitted,
@@ -26,13 +31,14 @@ from ..core.events import (
 )
 from ..core.instruments import InstrumentBase
 from ..core.types import (
+    BarInterval,
     SignedPositionSize,
     OrderId,
     Quantity,
     Reason,
     TradeSide,
 )
-from ..core.encodings import EncodedPrice
+from ..core.encodings import EncodedPrice, EncodedTimestamp
 
 from ..indicators.base import IndicatorBase, IndicatorName
 
@@ -46,9 +52,9 @@ class StrategyBase(SubscriberBase):
 
     A trading strategy component executes the trading logic based on incoming market
     data and order/fill status information from the broker.
-    The following event messages are observed: `NewBar`, `OrderSubmitted`,
-    `OrderRejected`, `OrderCancelled`, `CancellationRejected`, `Fill`, `OrderExpired`,
-    `PositionRestored`, `OrderRestored`.
+    The following event messages are observed: `NewBar`, `DataStreamRejected`,
+    `OrderSubmitted`, `OrderRejected`, `OrderCancelled`, `CancellationRejected`, `Fill`,
+    `OrderExpired`, `PositionRestored`, `OrderRestored`.
 
     Subclasses must implement the `.on_bar` abstract method to define the core trading
     logic.
@@ -64,6 +70,7 @@ class StrategyBase(SubscriberBase):
 
     SUBSCRIBE_TO: ClassVar[tuple[type[EventMessageBase], ...]] = (
         NewBar,
+        DataStreamRejected,
         OrderSubmitted,
         OrderRejected,
         OrderCancelled,
@@ -74,7 +81,12 @@ class StrategyBase(SubscriberBase):
         OrderRestored,
     )
 
-    def __init__(self, event_bus: EventBus, instruments: set[InstrumentBase]) -> None:
+    def __init__(
+        self,
+        event_bus: EventBus,
+        instruments: set[InstrumentBase],
+        bar_interval: BarInterval,
+    ) -> None:
         """
         Initialize the strategy with its event bus and the set of instruments it trades.
 
@@ -87,9 +99,12 @@ class StrategyBase(SubscriberBase):
             instruments:
                 Set of instruments this strategy is allowed to trade; events for
                     instruments outside this set are discarded by `_on_event`.
+            bar_interval:
+                Bar interval of the bar stream requested for each instrument at start.
         """
         # fmt: off
         self._instruments:      set[InstrumentBase] = instruments
+        self._bar_interval:     BarInterval = bar_interval
         self._indicators:       dict[IndicatorName, IndicatorBase] = {}
         self._pending_orders:   dict[OrderId, OrderRequest] = {}
         self._active_orders:    dict[OrderId, OrderRequest] = {}
@@ -98,6 +113,14 @@ class StrategyBase(SubscriberBase):
         self._positions:        dict[InstrumentBase, Fill | PositionRestored] = {}
         # fmt: on
         super().__init__(event_bus)
+
+    def _post_init_hook(self) -> None:
+        """
+        Start the strategy and request a bar stream for each of its instruments.
+        """
+        super()._post_init_hook()
+        for instrument in self._instruments:
+            self.request_data_stream(instrument, NewBar, self._bar_interval)
 
     @contextmanager
     def _bar_context(self, instrument: InstrumentBase) -> Generator[None, None, None]:
@@ -286,6 +309,59 @@ class StrategyBase(SubscriberBase):
         self._pending_cancels[order_id] = event
         self.emit(event)
 
+    def request_data_stream(
+        self,
+        instrument: InstrumentBase,
+        data_type: type[NewTrade | NewQuote | NewBar],
+        bar_interval: BarInterval | None = None,
+        history_start: EncodedTimestamp | None = None,
+    ) -> None:
+        """
+        Request a stream of market data for an instrument.
+
+        Parameters:
+            instrument:
+                Instrument to stream market data for.
+            data_type:
+                Type of the market data events to stream.
+            bar_interval:
+                Interval of the bars; required for bars, `None` otherwise.
+            history_start:
+                If set, the stream first delivers historical market data from this time
+                onward, then continues with live market data.
+        """
+        self.emit(
+            DataStreamRequest(
+                instrument=instrument,
+                data_type=data_type,
+                bar_interval=bar_interval,
+                history_start=history_start,
+            )
+        )
+
+    def stop_data_stream(
+        self,
+        instrument: InstrumentBase,
+        data_type: type[NewTrade | NewQuote | NewBar],
+        bar_interval: BarInterval | None = None,
+    ) -> None:
+        """
+        Request to stop a stream of market data for an instrument.
+
+        Parameters:
+            instrument:
+                Instrument to stop streaming market data for.
+            data_type:
+                Type of the market data events to stop streaming.
+            bar_interval:
+                Interval of the bars; required for bars, `None` otherwise.
+        """
+        self.emit(
+            StopDataStreamRequest(
+                instrument=instrument, data_type=data_type, bar_interval=bar_interval
+            )
+        )
+
     @abstractmethod
     def on_bar(self, event: NewBar) -> None:
         """
@@ -370,6 +446,8 @@ class StrategyBase(SubscriberBase):
         match event_message:
             case NewBar():
                 self._on_new_bar(event_message)
+            case DataStreamRejected():
+                self._on_data_stream_rejected(event_message)
             case OrderSubmitted():
                 self._on_order_submitted(event_message)
             case OrderRejected():
@@ -404,6 +482,18 @@ class StrategyBase(SubscriberBase):
             if event.is_historical:
                 return
             self.on_bar(event)
+
+    def _on_data_stream_rejected(self, event: DataStreamRejected) -> None:
+        """
+        Handle a `DataStreamRejected` event by deciding to shut down the system.
+
+        A strategy cannot run without the market data it requested.
+
+        Parameters:
+            event:
+                The rejection, with the reason given by the data provider.
+        """
+        self.emit(ShutdownDecided(reason=event.reason))
 
     def _on_order_submitted(self, event: OrderSubmitted) -> None:
         """
