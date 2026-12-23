@@ -2,17 +2,25 @@ import bisect
 from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import NewType
+from uuid import uuid4
 
-from ..core.encodings import TIMESTAMP_ENCODING, EncodedTimestamp
+from ..core.encodings import (
+    TIMESTAMP_ENCODING,
+    EncodedMonetaryAmount,
+    EncodedPrice,
+    EncodedTimestamp,
+)
 from ..core.eventbus import EventBus
 from ..core.events import (
     AccountStateReported,
     AccountStateRequest,
     CancellationRejected,
     CancellationRequest,
+    CostReport,
     DataStreamRejected,
     DataStreamRequest,
     EventMessageBase,
+    Fill,
     NewBar,
     NewQuote,
     NewTrade,
@@ -24,7 +32,15 @@ from ..core.events import (
     StopDataStreamRequest,
 )
 from ..core.instruments import InstrumentBase
-from ..core.types import BarInterval, OrderId, Quantity, Reason, SignedPositionSize
+from ..core.types import (
+    BarInterval,
+    FillId,
+    OrderId,
+    Quantity,
+    Reason,
+    SignedPositionSize,
+    TradeSide,
+)
 
 Latency = NewType("Latency", int)
 """
@@ -97,6 +113,19 @@ class SimulatedExchange:
         """
         # fmt: on
 
+        def is_reached_by(self, trade: NewTrade) -> bool:
+            """
+            Whether a trade reaches the stop price.
+            """
+            assert self.request.stop_price is not None
+            if trade.instrument != self.request.instrument:
+                return False
+            match self.request.trade_side:
+                case TradeSide.BUY:
+                    return trade.price >= self.request.stop_price
+                case TradeSide.SELL:
+                    return trade.price <= self.request.stop_price
+
     @dataclass(frozen=True, kw_only=True)
     class _OwnLimitOrder:
         """
@@ -121,6 +150,18 @@ class SimulatedExchange:
         Quantity not yet filled.
         """
         # fmt: on
+
+        def is_reached_by(self, trade: NewTrade) -> bool:
+            """
+            Whether a trade goes through the limit price.
+            """
+            if trade.instrument != self.request.instrument:
+                return False
+            match self.request.trade_side:
+                case TradeSide.BUY:
+                    return trade.price < self.request.limit_price
+                case TradeSide.SELL:
+                    return trade.price > self.request.limit_price
 
     @dataclass(frozen=True, kw_only=True)
     class _EventInTransit:
@@ -164,6 +205,16 @@ class SimulatedExchange:
         Our limit orders in the order book, by order ID.
 
         Includes triggered stop-limit orders.
+        """
+        self._last_fills: dict[InstrumentBase, Fill] = {}
+        """
+        Our last fill by instrument, which carries our position after it.
+        """
+        self._last_book_activity: dict[InstrumentBase, EncodedTimestamp] = {}
+        """
+        Time of the last replayed trade or quote, by instrument.
+
+        Bars of a period with trades or quotes do no matching, since those already did.
         """
 
         self._data_streams: set[
@@ -314,6 +365,9 @@ class SimulatedExchange:
         """
         Handles a replayed event at the time it happens at the exchange.
 
+        Fills and triggers our orders against it, then delivers it if its data stream
+        is subscribed.
+
         Parameters:
             replayed_event:
                 The replayed event that happens.
@@ -328,6 +382,23 @@ class SimulatedExchange:
             )
 
         self._now = event_time
+
+        match replayed_event:
+            case NewTrade():
+                self._last_book_activity[replayed_event.instrument] = self._now
+                self._on_trade(replayed_event)
+
+            case NewQuote():
+                self._last_book_activity[replayed_event.instrument] = self._now
+                self._on_quote(replayed_event)
+
+            # A bar only acts on our orders if no trade or quote of its instrument was
+            # replayed during its period, since otherwise those have already done so
+            case NewBar() if (
+                self._last_book_activity.get(replayed_event.instrument, -1)
+                < replayed_event.period_start
+            ):
+                self._on_bar(replayed_event)
 
         data_stream = (
             replayed_event.instrument,
@@ -501,24 +572,170 @@ class SimulatedExchange:
 
     def _receive_account_state_request(self, request: AccountStateRequest) -> None:
         """
-        Reports back the account state in the instrument.
-
-        For now, this is always the account state at the start of a simulation, with no
-        position and no live orders, since orders are not matched yet.
+        Reports back our position and live orders in the instrument.
 
         Parameters:
             request:
                 The account state request sent to the broker.
         """
+        last_fill = self._last_fills.get(request.instrument)
         self._deliver_after(
             AccountStateReported(
                 instrument=request.instrument,
-                signed_position_size=SignedPositionSize(0),
-                position_cost_basis=None,
-                live_orders=(),
+                signed_position_size=(
+                    last_fill.signed_position_size
+                    if last_fill is not None
+                    else SignedPositionSize(0)
+                ),
+                position_cost_basis=(
+                    last_fill.position_cost_basis if last_fill is not None else None
+                ),
+                live_orders=tuple(
+                    live_order
+                    for live_order in [
+                        *(own.request for own in self._own_stop_orders.values()),
+                        *(own.request for own in self._own_limit_orders.values()),
+                    ]
+                    if live_order.instrument == request.instrument
+                ),
             ),
             self.BROKER_TO_TICKVISE_LATENCY,
         )
+
+    def _on_trade(self, trade: NewTrade) -> None:
+        """
+        Handles a replayed trade by filling our resting orders and triggering our stops.
+
+        Parameters:
+            trade:
+                The replayed trade.
+        """
+        # Limits before stops, so a trade never fills the order it triggers
+        self._fill_limits_reached_by(trade)
+        self._trigger_stops_reached_by(trade)
+
+    def _fill_limits_reached_by(self, trade: NewTrade) -> None:
+        """
+        Fills our limit orders that a trade reaches.
+
+        The fill is naive.
+        A trade through the limit price fills the whole remaining quantity.
+
+        Parameters:
+            trade:
+                The replayed trade.
+        """
+        for order_id, limit_order in list(self._own_limit_orders.items()):
+            if limit_order.is_reached_by(trade):
+                del self._own_limit_orders[order_id]
+                self._fill(limit_order)
+
+    def _trigger_stops_reached_by(self, trade: NewTrade) -> None:
+        """
+        Triggers our stop orders that a trade reaches.
+
+        Parameters:
+            trade:
+                The replayed trade.
+        """
+        for order_id, stop_order in list(self._own_stop_orders.items()):
+            if stop_order.is_reached_by(trade):
+                self._own_limit_orders[order_id] = self._OwnLimitOrder(
+                    request=(request := self._own_stop_orders.pop(order_id).request),
+                    live_since=self._now,
+                    remaining_qty=request.qty,
+                )
+
+    def _fill(self, limit_order: _OwnLimitOrder) -> None:
+        """
+        Fills the remaining quantity of a limit order at its limit price.
+
+        The fill and its zero cost report travel back via the broker.
+
+        Parameters:
+            limit_order:
+                The limit order taken out of the order book.
+        """
+        request = limit_order.request
+        position_change: int
+        match request.trade_side:
+            case TradeSide.BUY:
+                position_change = limit_order.remaining_qty
+            case TradeSide.SELL:
+                position_change = -limit_order.remaining_qty
+        last_fill = self._last_fills.get(request.instrument)
+        size_before = last_fill.signed_position_size if last_fill is not None else 0
+        basis_before = last_fill.position_cost_basis if last_fill is not None else None
+        size_after = size_before + position_change
+        basis_after: EncodedPrice | None
+
+        # Case: fill opens a position (the cost basis is None while flat)
+        if basis_before is None:
+            basis_after = request.limit_price
+
+        # Case: fill adds to the position
+        elif size_before * position_change > 0:
+            basis_after = EncodedPrice(
+                (size_before * basis_before + position_change * request.limit_price)
+                // size_after
+            )
+
+        # Case: fill flips the position
+        elif size_before * size_after < 0:
+            basis_after = request.limit_price
+
+        # Case: fill flattens the position
+        elif size_after == 0:
+            basis_after = None
+
+        # Case: fill reduces the position
+        else:
+            basis_after = basis_before
+
+        self._deliver_after(
+            fill := Fill(
+                instrument=request.instrument,
+                order_id=request.order_id,
+                fill_id=FillId(uuid4()),
+                trade_side=request.trade_side,
+                filled_qty=limit_order.remaining_qty,
+                remaining_qty=Quantity(0),
+                fill_price=request.limit_price,
+                signed_position_size=SignedPositionSize(size_after),
+                position_cost_basis=basis_after,
+            ),
+            Latency(self.EXCHANGE_TO_BROKER_LATENCY + self.BROKER_TO_TICKVISE_LATENCY),
+        )
+        self._deliver_after(
+            CostReport(
+                instrument=request.instrument,
+                order_id=request.order_id,
+                fill_id=fill.fill_id,
+                cost=EncodedMonetaryAmount(0),
+            ),
+            Latency(self.EXCHANGE_TO_BROKER_LATENCY + self.BROKER_TO_TICKVISE_LATENCY),
+        )
+        self._last_fills[request.instrument] = fill
+
+    def _on_quote(self, quote: NewQuote) -> None:
+        """
+        Handles a replayed quote by filling our marketable orders against it.
+
+        Parameters:
+            quote:
+                The replayed top of the book.
+        """
+        pass
+
+    def _on_bar(self, bar: NewBar) -> None:
+        """
+        Handles a replayed bar by filling and triggering our orders from its range.
+
+        Parameters:
+            bar:
+                The replayed bar.
+        """
+        pass
 
     def _order_entry_check_hook(self, request: OrderRequest) -> Reason | None:
         """
