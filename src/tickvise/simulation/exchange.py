@@ -6,6 +6,8 @@ from typing import NewType
 from ..core.encodings import TIMESTAMP_ENCODING, EncodedTimestamp
 from ..core.eventbus import EventBus
 from ..core.events import (
+    AccountStateReported,
+    AccountStateRequest,
     CancellationRejected,
     CancellationRequest,
     DataStreamRejected,
@@ -22,7 +24,7 @@ from ..core.events import (
     StopDataStreamRequest,
 )
 from ..core.instruments import InstrumentBase
-from ..core.types import BarInterval, OrderId, Quantity, Reason
+from ..core.types import BarInterval, OrderId, Quantity, Reason, SignedPositionSize
 
 Latency = NewType("Latency", int)
 """
@@ -254,6 +256,42 @@ class SimulatedExchange:
         """
         self._deliver_after(request, self.DATA_PROVIDER_REQUEST_LATENCY)
 
+    def submit_order(self, request: OrderRequest) -> None:
+        """
+        Sends an order request through the broker to the exchange.
+
+        Parameters:
+            request:
+                The order request to send.
+        """
+        self._deliver_after(
+            request,
+            Latency(self.TICKVISE_TO_BROKER_LATENCY + self.BROKER_TO_EXCHANGE_LATENCY),
+        )
+
+    def cancel_order(self, request: CancellationRequest) -> None:
+        """
+        Sends a cancellation request through the broker to the exchange.
+
+        Parameters:
+            request:
+                The cancellation request to send.
+        """
+        self._deliver_after(
+            request,
+            Latency(self.TICKVISE_TO_BROKER_LATENCY + self.BROKER_TO_EXCHANGE_LATENCY),
+        )
+
+    def request_account_state(self, request: AccountStateRequest) -> None:
+        """
+        Sends an account state request to the broker.
+
+        Parameters:
+            request:
+                The account state request to send.
+        """
+        self._deliver_after(request, self.TICKVISE_TO_BROKER_LATENCY)
+
     def _deliver_after(self, event: EventMessageBase, latency: Latency) -> None:
         """
         Delivers an event to its destination once the latency of its path has passed.
@@ -304,8 +342,7 @@ class SimulatedExchange:
         """
         Handles an event in transit at the time it arrives at its destination.
 
-        `PositionRestored`, `OrderRestored` and `ShutdownDecided` never travel, since a
-        simulation starts clean and shutdown decisions stay within TickVise.
+        `ShutdownDecided` never travels, since shutdown decisions stay within TickVise.
 
         Parameters:
             event_in_transit:
@@ -326,6 +363,9 @@ class SimulatedExchange:
 
             case StopDataStreamRequest():
                 self._receive_stop_data_stream_request(event)
+
+            case AccountStateRequest():
+                self._receive_account_state_request(event)
 
             # Everything else is on its way to TickVise. Its latency has already passed,
             # so publishing it now delivers it on time.
@@ -457,6 +497,27 @@ class SimulatedExchange:
         """
         self._data_streams.discard(
             (request.instrument, request.data_type, request.bar_interval)
+        )
+
+    def _receive_account_state_request(self, request: AccountStateRequest) -> None:
+        """
+        Reports back the account state in the instrument.
+
+        For now, this is always the account state at the start of a simulation, with no
+        position and no live orders, since orders are not matched yet.
+
+        Parameters:
+            request:
+                The account state request sent to the broker.
+        """
+        self._deliver_after(
+            AccountStateReported(
+                instrument=request.instrument,
+                signed_position_size=SignedPositionSize(0),
+                position_cost_basis=None,
+                live_orders=(),
+            ),
+            self.BROKER_TO_TICKVISE_LATENCY,
         )
 
     def _order_entry_check_hook(self, request: OrderRequest) -> Reason | None:

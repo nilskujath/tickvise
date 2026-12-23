@@ -19,20 +19,35 @@ class BrokerConnectorBase(ConnectableSubscriberBase):
     Abstract base class for broker connector components.
 
     A broker connector connects to an external broker API (or simulates one for
-    backtesting purposes) and handles order submission, cancellation, and fill
-    reporting.
-    It subscribes to `OrderRequest`, `CancellationRequest` and `AccountStateRequest`
-    events and emits broker response events (`OrderSubmitted`, `OrderRejected`,
-    `OrderCancelled`, `CancellationRejected`, `Fill`, `OrderExpired`,
-    `AccountStateReported`, `AccountStateRejected`).
+    backtesting purposes) and handles orders, cancellations and account state requests.
+    It subscribes to the broker request events and emits the broker response events.
     After every fill, it emits exactly one `CostReport`, even if no costs were charged.
 
-    Subclasses must implement
-    [`._connect`](../core/subscriber.md#tickvise.core.subscriber.ConnectableSubscriberBase._connect),
-    [`._disconnect`](../core/subscriber.md#tickvise.core.subscriber.ConnectableSubscriberBase._disconnect),
-    [`._on_order_request`](base.md#tickvise.brokers.base.BrokerConnectorBase._on_order_request),
-    [`._on_cancellation_request`](base.md#tickvise.brokers.base.BrokerConnectorBase._on_cancellation_request), and
-    [`._on_account_state_request`](base.md#tickvise.brokers.base.BrokerConnectorBase._on_account_state_request).
+    The broker request events are the following:
+
+    - `OrderRequest`
+    - `CancellationRequest`
+    - `AccountStateRequest`
+
+    The broker response events are the following:
+
+    - `OrderSubmitted`
+    - `OrderRejected`
+    - `OrderCancelled`
+    - `CancellationRejected`
+    - `Fill`
+    - `CostReport`
+    - `OrderExpired`
+    - `AccountStateReported`
+    - `AccountStateRejected`
+
+    Subclasses must implement the following methods:
+
+    - [`._connect`](../core/subscriber.md#tickvise.core.subscriber.ConnectableSubscriberBase._connect)
+    - [`._disconnect`](../core/subscriber.md#tickvise.core.subscriber.ConnectableSubscriberBase._disconnect)
+    - [`._on_order_request`](base.md#tickvise.brokers.base.BrokerConnectorBase._on_order_request)
+    - [`._on_cancellation_request`](base.md#tickvise.brokers.base.BrokerConnectorBase._on_cancellation_request)
+    - [`._on_account_state_request`](base.md#tickvise.brokers.base.BrokerConnectorBase._on_account_state_request)
     """
 
     SUBSCRIBE_TO: ClassVar[tuple[type[EventMessageBase], ...]] = (
