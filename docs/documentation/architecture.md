@@ -62,13 +62,14 @@ internally, every broker connector must take each order through the same lifecyc
 --8<-- "docs/assets/order-lifecycle.svg"
 </div>
 
-When a broker connector connects to its broker, the account may already hold positions
-and live orders (e.g., after a restart of the system).
-The broker connector therefore first reports the existing account state by publishing a
-`PositionRestored` event for each open position and an `OrderRestored` event for each
-live order.
-Strategy components use these events to restore their view of the account before any
-new order requests are made.
+When a strategy starts, the account may already hold positions and live orders (e.g.,
+after a restart of the system).
+The strategy therefore first requests the account state for each of its instruments with
+an `AccountStateRequest`, and the broker connector answers with an
+`AccountStateReported`, a snapshot of the position and the live orders in that
+instrument.
+The strategy does not trade an instrument before its account state has arrived.
+If the broker rejects the request, the strategy shuts the system down.
 TickVise does not persist positions or orders itself, which keeps the broker the single 
 source of truth for the account state and the system simple and robust.
 

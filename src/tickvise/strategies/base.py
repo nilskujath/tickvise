@@ -25,8 +25,9 @@ from ..core.events import (
     CancellationRejected,
     Fill,
     OrderExpired,
-    PositionRestored,
-    OrderRestored,
+    AccountStateRequest,
+    AccountStateReported,
+    AccountStateRejected,
     ShutdownDecided,
 )
 from ..core.instruments import InstrumentBase
@@ -54,7 +55,7 @@ class StrategyBase(SubscriberBase):
     data and order/fill status information from the broker.
     The following event messages are observed: `NewBar`, `DataStreamRejected`,
     `OrderSubmitted`, `OrderRejected`, `OrderCancelled`, `CancellationRejected`, `Fill`,
-    `OrderExpired`, `PositionRestored`, `OrderRestored`.
+    `OrderExpired`, `AccountStateReported`, `AccountStateRejected`.
 
     Subclasses must implement the `.on_bar` abstract method to define the core trading
     logic.
@@ -77,8 +78,8 @@ class StrategyBase(SubscriberBase):
         CancellationRejected,
         Fill,
         OrderExpired,
-        PositionRestored,
-        OrderRestored,
+        AccountStateReported,
+        AccountStateRejected,
     )
 
     def __init__(
@@ -110,16 +111,20 @@ class StrategyBase(SubscriberBase):
         self._active_orders:    dict[OrderId, OrderRequest] = {}
         self._pending_cancels:  dict[OrderId, CancellationRequest] = {}
         # Last event message that reported each open position
-        self._positions:        dict[InstrumentBase, Fill | PositionRestored] = {}
+        self._positions:        dict[InstrumentBase, Fill | AccountStateReported] = {}
+        # Instruments whose account state has not been reported yet
+        self._awaiting_account_state: set[InstrumentBase] = set(instruments)
         # fmt: on
         super().__init__(event_bus)
 
     def _post_init_hook(self) -> None:
         """
-        Start the strategy and request a bar stream for each of its instruments.
+        Start the strategy and request the account state and a bar stream for each of
+        its instruments.
         """
         super()._post_init_hook()
         for instrument in self._instruments:
+            self.emit(AccountStateRequest(instrument=instrument))
             self.request_data_stream(instrument, NewBar, self._bar_interval)
 
     @contextmanager
@@ -460,10 +465,10 @@ class StrategyBase(SubscriberBase):
                 self._on_fill(event_message)
             case OrderExpired():
                 self._on_order_expired(event_message)
-            case PositionRestored():
-                self._on_position_restored(event_message)
-            case OrderRestored():
-                self._on_order_restored(event_message)
+            case AccountStateReported():
+                self._on_account_state_reported(event_message)
+            case AccountStateRejected():
+                self._on_account_state_rejected(event_message)
 
     def _on_new_bar(self, event: NewBar) -> None:
         """
@@ -472,6 +477,8 @@ class StrategyBase(SubscriberBase):
 
         Historical bars update indicators but do not trigger trading logic, which
         allows indicators to warm up without generating trades.
+        The same holds for bars that arrive before the account state of their
+        instrument, so that the strategy never trades on a position it does not know.
 
         Parameters:
             event:
@@ -479,7 +486,7 @@ class StrategyBase(SubscriberBase):
         """
         with self._bar_context(event.instrument):
             self._update_indicators(event)
-            if event.is_historical:
+            if event.is_historical or event.instrument in self._awaiting_account_state:
                 return
             self.on_bar(event)
 
@@ -582,23 +589,31 @@ class StrategyBase(SubscriberBase):
         self._active_orders.pop(event.order_id)
         self._pending_cancels.pop(event.order_id, None)
 
-    def _on_position_restored(self, event: PositionRestored) -> None:
+    def _on_account_state_reported(self, event: AccountStateReported) -> None:
         """
-        Handle a `PositionRestored` event by taking over the position the broker
-        reports, without touching order tracking.
+        Handle an `AccountStateReported` event by taking over the position and the live
+        orders the broker reports.
 
         Parameters:
             event:
-                The position reported by the broker when its connector connected.
+                The account state reported by the broker.
         """
-        self._positions[event.instrument] = event
+        if event.signed_position_size == 0:
+            self._positions.pop(event.instrument, None)
+        else:
+            self._positions[event.instrument] = event
+        for order_request in event.live_orders:
+            self._active_orders[order_request.order_id] = order_request
+        self._awaiting_account_state.discard(event.instrument)
 
-    def _on_order_restored(self, event: OrderRestored) -> None:
+    def _on_account_state_rejected(self, event: AccountStateRejected) -> None:
         """
-        Handle an `OrderRestored` event by adding the order to `_active_orders`.
+        Handle an `AccountStateRejected` event by deciding to shut down the system.
+
+        A strategy cannot trade an instrument without knowing the account state in it.
 
         Parameters:
             event:
-                The working order reported by the broker when its connector connected.
+                The rejection, with the reason given by the broker.
         """
-        self._active_orders[event.order_id] = event.order_request
+        self.emit(ShutdownDecided(reason=event.reason))

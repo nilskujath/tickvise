@@ -27,6 +27,7 @@ color:var(--fg);background:var(--bg);border:.13em solid var(--c);border-radius:9
 <tr class="cat rq"><td colspan="2">Broker request events</td></tr>
 <tr class="rq"><td class="n"><a class="ev" href="../../reference/core/events/#tickvise.core.events.OrderRequest">OrderRequest</a></td><td>A strategy requests to submit an order for a given instrument.</td></tr>
 <tr class="rq"><td class="n"><a class="ev" href="../../reference/core/events/#tickvise.core.events.CancellationRequest">CancellationRequest</a></td><td>A strategy requests to cancel a previously submitted order.</td></tr>
+<tr class="rq"><td class="n"><a class="ev" href="../../reference/core/events/#tickvise.core.events.AccountStateRequest">AccountStateRequest</a></td><td>A strategy requests the position and the live orders of the account in a given instrument.</td></tr>
 <tr class="cat rs"><td colspan="2">Broker response events</td></tr>
 <tr class="rs"><td class="n"><a class="ev" href="../../reference/core/events/#tickvise.core.events.OrderSubmitted">OrderSubmitted</a></td><td>An order has been accepted by the broker and is now live on the market.</td></tr>
 <tr class="rs"><td class="n"><a class="ev" href="../../reference/core/events/#tickvise.core.events.OrderRejected">OrderRejected</a></td><td>An order has been rejected by the broker.</td></tr>
@@ -35,9 +36,8 @@ color:var(--fg);background:var(--bg);border:.13em solid var(--c);border-radius:9
 <tr class="rs"><td class="n"><a class="ev" href="../../reference/core/events/#tickvise.core.events.Fill">Fill</a></td><td>An order has been (partially or fully) filled.</td></tr>
 <tr class="rs"><td class="n"><a class="ev" href="../../reference/core/events/#tickvise.core.events.CostReport">CostReport</a></td><td>The broker has charged commissions and fees for a fill.</td></tr>
 <tr class="rs"><td class="n"><a class="ev" href="../../reference/core/events/#tickvise.core.events.OrderExpired">OrderExpired</a></td><td>An order has expired and is no longer live on the market.</td></tr>
-<tr class="cat rt"><td colspan="2">Broker account restoration events</td></tr>
-<tr class="rt"><td class="n"><a class="ev" href="../../reference/core/events/#tickvise.core.events.PositionRestored">PositionRestored</a></td><td>The broker reports a position the account already holds in a given instrument when the broker connector connects.</td></tr>
-<tr class="rt"><td class="n"><a class="ev" href="../../reference/core/events/#tickvise.core.events.OrderRestored">OrderRestored</a></td><td>The broker reports an order that is already live on the market for the account when the broker connector connects.</td></tr>
+<tr class="rs"><td class="n"><a class="ev" href="../../reference/core/events/#tickvise.core.events.AccountStateReported">AccountStateReported</a></td><td>The broker has reported the position and the live orders of the account in a given instrument.</td></tr>
+<tr class="rs"><td class="n"><a class="ev" href="../../reference/core/events/#tickvise.core.events.AccountStateRejected">AccountStateRejected</a></td><td>The broker has rejected a request for the account state in a given instrument.</td></tr>
 <tr class="cat sy"><td colspan="2">System events</td></tr>
 <tr class="sy"><td class="n"><a class="ev" href="../../reference/core/events/#tickvise.core.events.ShutdownDecided">ShutdownDecided</a></td><td>A component has decided to shut the entire system down; every component stops once it receives it.</td></tr>
 </tbody></table></div>

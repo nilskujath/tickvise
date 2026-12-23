@@ -7,11 +7,9 @@ from typing import ClassVar
 
 from ..core.events import (
     EventMessageBase,
-    DataStreamRejected,
     DataStreamRequest,
     StopDataStreamRequest,
 )
-from ..core.types import Reason
 from ..core.subscriber import ConnectableSubscriberBase
 
 
@@ -32,10 +30,6 @@ class DatafeedConnectorBase(ConnectableSubscriberBase):
     - [`._disconnect`](../core/subscriber.md#tickvise.core.subscriber.ConnectableSubscriberBase._disconnect)
     - [`._on_data_stream_request`](base.md#tickvise.datafeeds.base.DatafeedConnectorBase._on_data_stream_request)
     - [`._on_stop_data_stream_request`](base.md#tickvise.datafeeds.base.DatafeedConnectorBase._on_stop_data_stream_request)
-
-    They can call
-    [`._reject_data_stream`](base.md#tickvise.datafeeds.base.DatafeedConnectorBase._reject_data_stream)
-    to emit a `DataStreamRejected`.
     """
 
     SUBSCRIBE_TO: ClassVar[tuple[type[EventMessageBase], ...]] = (
@@ -64,9 +58,8 @@ class DatafeedConnectorBase(ConnectableSubscriberBase):
         Handles an incoming data stream request.
 
         Must request the stream from the market data source.
-        The stream's market data events must then be emitted as they arrive, or
-        [`._reject_data_stream`](base.md#tickvise.datafeeds.base.DatafeedConnectorBase._reject_data_stream)
-        called if the source refuses the stream.
+        The stream's market data events must then be emitted as they arrive, or a
+        `DataStreamRejected` if the source refuses the stream.
 
         Parameters:
             event_message:
@@ -90,19 +83,3 @@ class DatafeedConnectorBase(ConnectableSubscriberBase):
                 The stop data stream request to process.
         """
         ...
-
-    def _reject_data_stream(self, request: DataStreamRequest, reason: Reason) -> None:
-        """
-        Emits a `DataStreamRejected` for a data stream request the source refused.
-
-        Parameters:
-            request:
-                The data stream request the source refused.
-            reason:
-                Why the source refused the stream.
-        """
-        self.emit(
-            DataStreamRejected(
-                instrument=request.instrument, source_request=request, reason=reason
-            )
-        )

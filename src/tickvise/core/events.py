@@ -250,6 +250,17 @@ class CancellationRequest(EventMessageBase, InstrumentRelated, OrderRelated):
 
 
 @dataclass(frozen=True, kw_only=True)
+class AccountStateRequest(EventMessageBase, InstrumentRelated):
+    """
+    The trading system requests the account state for an instrument.
+
+    The account state is the position and the live orders in the instrument.
+    """
+
+    pass
+
+
+@dataclass(frozen=True, kw_only=True)
 class DataStreamRequest(EventMessageBase, InstrumentRelated):
     """
     The trading system requests a market data stream for an instrument.
@@ -391,7 +402,7 @@ class Fill(EventMessageBase, InstrumentRelated, OrderRelated):
 
     The cost basis is the weighted average fill price of the position; fill prices
     enter it without costs, which are reported separately in cost reports, but a cost
-    basis carried over from a `PositionRestored` may include costs.
+    basis carried over from an `AccountStateReported` may include costs.
     """
     # fmt: on
 
@@ -427,51 +438,49 @@ class OrderExpired(EventMessageBase, InstrumentRelated, OrderRelated):
 
 
 @dataclass(frozen=True, kw_only=True)
-class PositionRestored(EventMessageBase, InstrumentRelated):
+class AccountStateReported(EventMessageBase, InstrumentRelated):
     """
-    The broker has reported a position the account already held in an instrument
-    when the broker connector connected.
+    The broker has reported the account state for an instrument.
 
-    It represents no execution and therefore gets no cost report: the costs of the
-    executions that built the position were charged when those executions happened and
-    are unknown to the system.
+    It is a snapshot of the position and the live orders.
+    It represents no execution and therefore gets no associated cost report.
+    The costs of the executions that built the position were charged when those
+    executions happened and are unknown to the system.
 
     Implementation Note:
-        The mechanism of emitting events to inform the system of existing account
-        state when the broker connector connects allows the broker account to be the
+        Asking the broker for the account state allows the broker account to be the
         single source of truth (SSOT) for our trading system, which makes a system
         crash easier to recover from.
     """
 
     # fmt: off
     signed_position_size:   SignedPositionSize
-    position_cost_basis:    EncodedPrice
+    position_cost_basis:    EncodedPrice | None
     """
     Cost basis of the position as the broker reports it, which may include costs (as
-    the average cost reported by Interactive Brokers does).
+    the average cost reported by Interactive Brokers does); `None` while the position
+    is flat.
+    """
+    live_orders:            tuple[OrderRequest, ...]
+    """
+    Orders of the account that are live on the market in the instrument.
     """
     # fmt: on
 
 
 @dataclass(frozen=True, kw_only=True)
-class OrderRestored(EventMessageBase, InstrumentRelated, OrderRelated):
+class AccountStateRejected(EventMessageBase, InstrumentRelated):
     """
-    The broker has reported an order of the account that was already live on the
-    market when the broker connector connected.
-
-    It does not represent an acceptance of an order request submitted during this run.
-
-    Implementation Note:
-        The mechanism of emitting events to inform the system of existing account
-        state when the broker connector connects allows the broker account to be the
-        single source of truth (SSOT) for our trading system, which makes a system
-        crash easier to recover from.
+    An account state request has been rejected by the broker.
     """
 
-    order_request: OrderRequest
+    # fmt: off
+    source_request: AccountStateRequest
     """
-    The order that is live on the market.
+    The account state request that was rejected.
     """
+    reason:         Reason
+    # fmt: on
 
 
 @dataclass(frozen=True, kw_only=True)
