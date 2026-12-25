@@ -5,7 +5,6 @@ from typing import NewType
 from uuid import uuid4
 
 from ..core.encodings import (
-    TIMESTAMP_ENCODING,
     EncodedMonetaryAmount,
     EncodedPrice,
     EncodedTimestamp,
@@ -33,7 +32,6 @@ from ..core.events import (
 )
 from ..core.instruments import InstrumentBase
 from ..core.types import (
-    BarInterval,
     FillId,
     OrderId,
     Quantity,
@@ -204,9 +202,9 @@ class SimulatedExchange:
         # fmt: on
 
     def __init__(
-        self, market_replay: Iterator[NewTrade | NewQuote | NewBar], event_bus: EventBus
+        self, market_replay: Iterator[NewTrade | NewQuote], event_bus: EventBus
     ) -> None:
-        self._market_replay: Iterator[NewTrade | NewQuote | NewBar] = market_replay
+        self._market_replay: Iterator[NewTrade | NewQuote] = market_replay
         """
         Market data in the order it happened at the exchange.
         """
@@ -243,21 +241,13 @@ class SimulatedExchange:
         """
         Our last fill by instrument, which carries our position after it.
         """
-        self._last_book_activity: dict[InstrumentBase, EncodedTimestamp] = {}
-        """
-        Time of the last replayed trade or quote, by instrument.
 
-        Bars of a period with trades or quotes do no matching, since those already did.
+        self._data_streams: set[tuple[InstrumentBase, type[NewTrade | NewQuote]]] = (
+            set()
+        )
         """
-
-        self._data_streams: set[
-            tuple[
-                InstrumentBase, type[NewTrade | NewQuote | NewBar], BarInterval | None
-            ]
-        ] = set()
-        """
-        Data streams our datafeed connector subscribed to, by instrument, type of market
-        data and, for bars, bar interval.
+        Data streams our datafeed connector subscribed to, by instrument and type of
+        market data.
         """
 
         self._now: EncodedTimestamp = EncodedTimestamp(0)
@@ -306,9 +296,7 @@ class SimulatedExchange:
             elif not self._events_in_transit:
                 self._on_replayed_event(replayed_event)
                 replayed_event = next(self._market_replay, None)
-            elif self._events_in_transit[0].arrival_time < self._event_time(
-                replayed_event
-            ):
+            elif self._events_in_transit[0].arrival_time < replayed_event.exchange_time:
                 self._on_arrival(self._events_in_transit.pop(0))
             else:
                 self._on_replayed_event(replayed_event)
@@ -394,7 +382,7 @@ class SimulatedExchange:
             key=lambda event_in_transit: event_in_transit.arrival_time,
         )
 
-    def _on_replayed_event(self, replayed_event: NewTrade | NewQuote | NewBar) -> None:
+    def _on_replayed_event(self, replayed_event: NewTrade | NewQuote) -> None:
         """
         Handles a replayed event at the time it happens at the exchange.
 
@@ -409,12 +397,13 @@ class SimulatedExchange:
             ValueError:
                 If the replayed event happens earlier than the current exchange time.
         """
-        if (event_time := self._event_time(replayed_event)) < self._now:
+        if replayed_event.exchange_time < self._now:
             raise ValueError(
-                f"Replayed event at {event_time} is earlier than {self._now}."
+                f"Replayed event at {replayed_event.exchange_time} is earlier than "
+                f"{self._now}."
             )
 
-        self._now = event_time
+        self._now = replayed_event.exchange_time
 
         # A later replayed event means the exchange events before it have ended
         for order_id, triggered_order in list(self._triggered_stop_orders.items()):
@@ -423,28 +412,11 @@ class SimulatedExchange:
 
         match replayed_event:
             case NewTrade():
-                self._last_book_activity[replayed_event.instrument] = self._now
                 self._on_trade(replayed_event)
-
             case NewQuote():
-                self._last_book_activity[replayed_event.instrument] = self._now
                 self._on_quote(replayed_event)
 
-            # A bar only acts on our orders if no trade or quote of its instrument was
-            # replayed during its period, since otherwise those have already done so
-            case NewBar() if (
-                self._last_book_activity.get(replayed_event.instrument, -1)
-                < replayed_event.period_start
-            ):
-                self._on_bar(replayed_event)
-
-        data_stream = (
-            replayed_event.instrument,
-            type(replayed_event),
-            replayed_event.bar_interval if isinstance(replayed_event, NewBar) else None,
-        )
-
-        if data_stream in self._data_streams:
+        if (replayed_event.instrument, type(replayed_event)) in self._data_streams:
             self._deliver_after(replayed_event, self.MARKET_DATA_ARRIVAL_LATENCY)
 
     def _on_arrival(self, event_in_transit: _EventInTransit) -> None:
@@ -569,32 +541,30 @@ class SimulatedExchange:
 
         Requests for historical data (`history_start` set) are always rejected, since
         the market replay only moves forward and cannot send what happened before.
-        This is a limit of the simulation, so the check hook cannot lift it.
+        Requests for bars are always rejected, since the exchange only replays trades
+        and quotes.
+        These are limits of the simulation, so the check hook cannot lift them.
 
         Parameters:
             request:
                 The data stream request sent to the data provider.
         """
+        reason: Reason | None
         if request.history_start is not None:
-            reason: Reason | None = Reason(
-                "Historical data is not supported in simulation."
-            )
-        else:
-            reason = self._data_stream_check_hook(request)
-
-        if reason is not None:
-            self._deliver_after(
-                DataStreamRejected(
-                    instrument=request.instrument,
-                    source_request=request,
-                    reason=reason,
-                ),
-                self.DATA_PROVIDER_RESPONSE_LATENCY,
-            )
+            reason = Reason("Historical data is not supported in simulation.")
+        elif issubclass(request.data_type, NewBar):
+            reason = Reason("Bars are not provided by the exchange.")
+        elif (reason := self._data_stream_check_hook(request)) is None:
+            self._data_streams.add((request.instrument, request.data_type))
             return
 
-        self._data_streams.add(
-            (request.instrument, request.data_type, request.bar_interval)
+        self._deliver_after(
+            DataStreamRejected(
+                instrument=request.instrument,
+                source_request=request,
+                reason=reason,
+            ),
+            self.DATA_PROVIDER_RESPONSE_LATENCY,
         )
 
     def _receive_stop_data_stream_request(self, request: StopDataStreamRequest) -> None:
@@ -607,9 +577,7 @@ class SimulatedExchange:
             request:
                 The stop data stream request sent to the data provider.
         """
-        self._data_streams.discard(
-            (request.instrument, request.data_type, request.bar_interval)
-        )
+        self._data_streams.discard((request.instrument, request.data_type))
 
     def _receive_account_state_request(self, request: AccountStateRequest) -> None:
         """
@@ -815,16 +783,6 @@ class SimulatedExchange:
                 del self._own_limit_orders[order_id]
                 self._fill(limit_order, limit_order.request.limit_price)
 
-    def _on_bar(self, bar: NewBar) -> None:
-        """
-        Handles a replayed bar by filling and triggering our orders from its range.
-
-        Parameters:
-            bar:
-                The replayed bar.
-        """
-        pass
-
     def _order_entry_check_hook(self, request: OrderRequest) -> Reason | None:
         """
         Hook for the checks the exchange should run before accepting an order.
@@ -875,26 +833,3 @@ class SimulatedExchange:
             The reason to reject the data stream request, or `None` to accept it.
         """
         return None
-
-    @staticmethod
-    def _event_time(replayed_event: NewTrade | NewQuote | NewBar) -> EncodedTimestamp:
-        """
-        Gives the time a replayed event happens at the exchange.
-
-        A bar happens at the end of its period, once it is complete.
-
-        Parameters:
-            replayed_event:
-                The replayed event to time.
-
-        Returns:
-            The exchange time of the replayed event.
-        """
-        match replayed_event:
-            case NewTrade() | NewQuote():
-                return replayed_event.exchange_time
-            case NewBar():
-                period_start = TIMESTAMP_ENCODING.decode(replayed_event.period_start)
-                return TIMESTAMP_ENCODING.encode(
-                    period_start + replayed_event.bar_interval
-                )
