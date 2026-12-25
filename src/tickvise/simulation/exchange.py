@@ -163,6 +163,27 @@ class SimulatedExchange:
                 case TradeSide.SELL:
                     return trade.price > self.request.limit_price
 
+        def crossing_price(self, quote: NewQuote | None) -> EncodedPrice | None:
+            """
+            Price of the side of a quote that reaches the limit price, if any.
+
+            Returns `None` if there is no quote yet or if the quote does not reach it.
+            """
+            if quote is None or quote.instrument != self.request.instrument:
+                return None
+            match self.request.trade_side:
+                case TradeSide.BUY if (
+                    quote.ask_price is not None
+                    and quote.ask_price <= self.request.limit_price
+                ):
+                    return quote.ask_price
+                case TradeSide.SELL if (
+                    quote.bid_price is not None
+                    and quote.bid_price >= self.request.limit_price
+                ):
+                    return quote.bid_price
+            return None
+
     @dataclass(frozen=True, kw_only=True)
     class _EventInTransit:
         """
@@ -205,6 +226,18 @@ class SimulatedExchange:
         Our limit orders in the order book, by order ID.
 
         Includes triggered stop-limit orders.
+        """
+        self._triggered_stop_orders: dict[OrderId, SimulatedExchange._OwnLimitOrder] = (
+            {}
+        )
+        """
+        Our triggered stop-limit orders waiting to enter the order book, by order ID.
+
+        They enter once the exchange event of their triggering trade has ended.
+        """
+        self._last_quotes: dict[InstrumentBase, NewQuote] = {}
+        """
+        Last replayed quote by instrument, which is the current top of the book.
         """
         self._last_fills: dict[InstrumentBase, Fill] = {}
         """
@@ -383,6 +416,11 @@ class SimulatedExchange:
 
         self._now = event_time
 
+        # A later replayed event means the exchange events before it have ended
+        for order_id, triggered_order in list(self._triggered_stop_orders.items()):
+            if triggered_order.live_since < self._now:
+                self._enter_order_book(self._triggered_stop_orders.pop(order_id))
+
         match replayed_event:
             case NewTrade():
                 self._last_book_activity[replayed_event.instrument] = self._now
@@ -447,7 +485,7 @@ class SimulatedExchange:
         """
         Puts an order into its book and reports back whether the exchange accepted it.
 
-        Stop-limit orders go into the stop book, all other orders into the order book.
+        Stop-limit orders go into the stop book, all other orders enter the order book.
 
         Parameters:
             request:
@@ -467,16 +505,6 @@ class SimulatedExchange:
             )
             return
 
-        match request.stop_price:
-            case None:
-                self._own_limit_orders[request.order_id] = self._OwnLimitOrder(
-                    request=request, live_since=self._now, remaining_qty=request.qty
-                )
-            case _:
-                self._own_stop_orders[request.order_id] = self._OwnStopOrder(
-                    request=request, live_since=self._now
-                )
-
         self._deliver_after(
             OrderSubmitted(
                 instrument=request.instrument,
@@ -485,6 +513,18 @@ class SimulatedExchange:
             ),
             Latency(self.EXCHANGE_TO_BROKER_LATENCY + self.BROKER_TO_TICKVISE_LATENCY),
         )
+
+        match request.stop_price:
+            case None:
+                self._enter_order_book(
+                    self._OwnLimitOrder(
+                        request=request, live_since=self._now, remaining_qty=request.qty
+                    )
+                )
+            case _:
+                self._own_stop_orders[request.order_id] = self._OwnStopOrder(
+                    request=request, live_since=self._now
+                )
 
     def _receive_cancellation(self, request: CancellationRequest) -> None:
         """
@@ -498,6 +538,7 @@ class SimulatedExchange:
             if (
                 self._own_stop_orders.pop(request.order_id, None) is None
                 and self._own_limit_orders.pop(request.order_id, None) is None
+                and self._triggered_stop_orders.pop(request.order_id, None) is None
             ):
                 reason = Reason("Order is no longer working.")
 
@@ -595,6 +636,7 @@ class SimulatedExchange:
                     for live_order in [
                         *(own.request for own in self._own_stop_orders.values()),
                         *(own.request for own in self._own_limit_orders.values()),
+                        *(own.request for own in self._triggered_stop_orders.values()),
                     ]
                     if live_order.instrument == request.instrument
                 ),
@@ -628,7 +670,7 @@ class SimulatedExchange:
         for order_id, limit_order in list(self._own_limit_orders.items()):
             if limit_order.is_reached_by(trade):
                 del self._own_limit_orders[order_id]
-                self._fill(limit_order)
+                self._fill(limit_order, limit_order.request.limit_price)
 
     def _trigger_stops_reached_by(self, trade: NewTrade) -> None:
         """
@@ -640,21 +682,23 @@ class SimulatedExchange:
         """
         for order_id, stop_order in list(self._own_stop_orders.items()):
             if stop_order.is_reached_by(trade):
-                self._own_limit_orders[order_id] = self._OwnLimitOrder(
+                self._triggered_stop_orders[order_id] = self._OwnLimitOrder(
                     request=(request := self._own_stop_orders.pop(order_id).request),
                     live_since=self._now,
                     remaining_qty=request.qty,
                 )
 
-    def _fill(self, limit_order: _OwnLimitOrder) -> None:
+    def _fill(self, limit_order: _OwnLimitOrder, fill_price: EncodedPrice) -> None:
         """
-        Fills the remaining quantity of a limit order at its limit price.
+        Fills the remaining quantity of a limit order.
 
         The fill and its zero cost report travel back via the broker.
 
         Parameters:
             limit_order:
                 The limit order taken out of the order book.
+            fill_price:
+                The execution price.
         """
         request = limit_order.request
         position_change: int
@@ -671,18 +715,18 @@ class SimulatedExchange:
 
         # Case: fill opens a position (the cost basis is None while flat)
         if basis_before is None:
-            basis_after = request.limit_price
+            basis_after = fill_price
 
         # Case: fill adds to the position
         elif size_before * position_change > 0:
             basis_after = EncodedPrice(
-                (size_before * basis_before + position_change * request.limit_price)
+                (size_before * basis_before + position_change * fill_price)
                 // size_after
             )
 
         # Case: fill flips the position
         elif size_before * size_after < 0:
-            basis_after = request.limit_price
+            basis_after = fill_price
 
         # Case: fill flattens the position
         elif size_after == 0:
@@ -700,7 +744,7 @@ class SimulatedExchange:
                 trade_side=request.trade_side,
                 filled_qty=limit_order.remaining_qty,
                 remaining_qty=Quantity(0),
-                fill_price=request.limit_price,
+                fill_price=fill_price,
                 signed_position_size=SignedPositionSize(size_after),
                 position_cost_basis=basis_after,
             ),
@@ -717,15 +761,59 @@ class SimulatedExchange:
         )
         self._last_fills[request.instrument] = fill
 
+    def _enter_order_book(self, limit_order: _OwnLimitOrder) -> None:
+        """
+        Enters a limit order into the order book.
+
+        A limit order that is marketable fills at once at the top of the book.
+        Any other limit order rests in the order book.
+
+        Parameters:
+            limit_order:
+                The limit order entering the order book.
+        """
+        match limit_order.crossing_price(
+            self._last_quotes.get(limit_order.request.instrument)
+        ):
+            case None:
+                self._own_limit_orders[limit_order.request.order_id] = limit_order
+            case crossing_price:
+                self._fill(limit_order, crossing_price)
+
     def _on_quote(self, quote: NewQuote) -> None:
         """
-        Handles a replayed quote by filling our marketable orders against it.
+        Handles a replayed quote by filling our resting orders it crosses.
+
+        It also ends the exchange event of the trades before it, so our stop-limit
+        orders those trades triggered enter the order book.
 
         Parameters:
             quote:
                 The replayed top of the book.
         """
-        pass
+        self._last_quotes[quote.instrument] = quote
+        self._fill_limits_crossed_by(quote)
+        for order_id, triggered_order in list(self._triggered_stop_orders.items()):
+            if triggered_order.request.instrument == quote.instrument:
+                self._enter_order_book(self._triggered_stop_orders.pop(order_id))
+
+    def _fill_limits_crossed_by(self, quote: NewQuote) -> None:
+        """
+        Fills our resting limit orders that a quote crosses.
+
+        Someone quoting at or through our limit price would have traded with us, so
+        the fill is at our limit price.
+        The fill is naive.
+        It fills the whole remaining quantity.
+
+        Parameters:
+            quote:
+                The replayed top of the book.
+        """
+        for order_id, limit_order in list(self._own_limit_orders.items()):
+            if limit_order.crossing_price(quote) is not None:
+                del self._own_limit_orders[order_id]
+                self._fill(limit_order, limit_order.request.limit_price)
 
     def _on_bar(self, bar: NewBar) -> None:
         """
