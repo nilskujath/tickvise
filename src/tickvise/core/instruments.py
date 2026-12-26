@@ -9,8 +9,8 @@ from .types import (
     Exchange,
     Currency,
     ContractMultiplier,
-    TickSize,
     ExpirationDate,
+    Price,
 )
 
 
@@ -30,7 +30,10 @@ class InstrumentBase:
     exchange:   Exchange
     currency:   Currency           = field(compare=False)
     multiplier: ContractMultiplier = field(compare=False)
-    tick_size:  TickSize           = field(compare=False)
+    tick_size:  Price              = field(compare=False)
+    """
+    Minimum distance between two prices of the instrument (e.g., 0.25 for MNQ).
+    """
     # fmt: on
 
     def __str__(self) -> str:
@@ -54,13 +57,13 @@ class Equity(InstrumentBase):
 
         ```python
         from tickvise.core.instruments import Equity
-        from tickvise.core.types import Currency, Exchange, Ticker, TickSize
+        from tickvise.core.types import Currency, Exchange, Price, Ticker
 
         Equity(
             ticker=Ticker("SPY"),
             exchange=Exchange("ARCA"),
             currency=Currency("USD"),
-            tick_size=TickSize(0.01),
+            tick_size=Price(0.01),
         )
         ```
     """
@@ -92,8 +95,8 @@ class Future(InstrumentBase):
             Currency,
             Exchange,
             ExpirationDate,
+            Price,
             Ticker,
-            TickSize,
         )
 
         Future(
@@ -102,7 +105,7 @@ class Future(InstrumentBase):
             currency=Currency("USD"),
             expiry=ExpirationDate(date(2024, 12, 20)),
             multiplier=ContractMultiplier(2),
-            tick_size=TickSize(0.25),
+            tick_size=Price(0.25),
         )
         ```
     """
