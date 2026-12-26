@@ -97,6 +97,14 @@ instrument's currency.
 """
 
 
+TickSize = NewType("TickSize", float)
+"""
+Minimum price increment of an instrument.
+
+Quoted on the instrument's own price scale (e.g., 0.25 index points for MNQ).
+"""
+
+
 BarInterval = NewType("BarInterval", timedelta)
 """
 Length of the aggregation period of a bar.

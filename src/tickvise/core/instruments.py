@@ -9,6 +9,7 @@ from .types import (
     Exchange,
     Currency,
     ContractMultiplier,
+    TickSize,
     ExpirationDate,
 )
 
@@ -19,8 +20,9 @@ class InstrumentBase:
     Base class for all dataclasses that represent tradable instruments.
 
     Instruments are compared and hashed by their identifying fields only, since they
-    serve as dict keys and set members (e.g., positions per instrument); `currency`
-    and `multiplier` describe an instrument but don't identify it, so they are left out.
+    serve as dict keys and set members (e.g., positions per instrument); `currency`,
+    `multiplier` and `tick_size` describe an instrument but don't identify it, so they
+    are left out.
     """
 
     # fmt: off
@@ -28,6 +30,7 @@ class InstrumentBase:
     exchange:   Exchange
     currency:   Currency           = field(compare=False)
     multiplier: ContractMultiplier = field(compare=False)
+    tick_size:  TickSize           = field(compare=False)
     # fmt: on
 
     def __str__(self) -> str:
@@ -51,12 +54,13 @@ class Equity(InstrumentBase):
 
         ```python
         from tickvise.core.instruments import Equity
-        from tickvise.core.types import Currency, Exchange, Ticker
+        from tickvise.core.types import Currency, Exchange, Ticker, TickSize
 
         Equity(
             ticker=Ticker("SPY"),
             exchange=Exchange("ARCA"),
             currency=Currency("USD"),
+            tick_size=TickSize(0.01),
         )
         ```
     """
@@ -89,6 +93,7 @@ class Future(InstrumentBase):
             Exchange,
             ExpirationDate,
             Ticker,
+            TickSize,
         )
 
         Future(
@@ -97,6 +102,7 @@ class Future(InstrumentBase):
             currency=Currency("USD"),
             expiry=ExpirationDate(date(2024, 12, 20)),
             multiplier=ContractMultiplier(2),
+            tick_size=TickSize(0.25),
         )
         ```
     """
