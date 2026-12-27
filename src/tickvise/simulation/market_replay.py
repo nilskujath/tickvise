@@ -20,6 +20,7 @@ from ..core.types import (
     TradeSize,
     Volume,
 )
+from .bar_decomposers import BarDecomposerBase
 
 _AGGRESSOR_SIDES: dict[dbn.Side | str, AggressorSide] = {
     dbn.Side.BID: AggressorSide.BUY,
@@ -131,9 +132,38 @@ def dbn_mbp1_market_replay(
         raise ValueError(f"{path} ends in an incomplete record.")
 
 
-def dbn_ohlcv_market_replay(path: Path, instrument: InstrumentBase) -> Iterator[NewBar]:
+def dbn_ohlcv_market_replay(
+    path: Path, instrument: InstrumentBase, decomposer: BarDecomposerBase
+) -> Iterator[NewTrade | NewQuote]:
     """
-    Replays an OHLCV file in Databento's DBN format as `NewBars`.
+    Replays an OHLCV file in Databento's DBN format as `NewTrades` and `NewQuotes`.
+
+    The decomposer turns each bar into the trades and quotes that may have formed it.
+
+    Parameters:
+        path:
+            Path of the uncompressed DBN file, which must hold OHLCV records of the
+            instrument only.
+        instrument:
+            Instrument the records belong to.
+        decomposer:
+            Bar decomposer that turns the bars into trades and quotes.
+
+    Returns:
+        The trades and quotes of all bars, in chronological order.
+
+    Raises:
+        ValueError:
+            If the file holds anything other than OHLCV records with a fixed bar
+            interval, holds records of more than one instrument, or ends in an
+            incomplete record, or if the decomposer cannot decompose a bar.
+    """
+    return decomposer.decompose(_dbn_ohlcv_bars(path, instrument))
+
+
+def _dbn_ohlcv_bars(path: Path, instrument: InstrumentBase) -> Iterator[NewBar]:
+    """
+    Reads the bars of an OHLCV file in Databento's DBN format.
 
     Parameters:
         path:

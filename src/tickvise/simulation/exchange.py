@@ -48,7 +48,7 @@ Time an event takes to travel a path, in nanoseconds.
 
 class SimulatedExchange:
     """
-    Simulates an exchange that matches our orders against a stream of historical data.
+    Simulates an exchange that matches our orders against replayed trades and quotes.
 
     Stop-limit orders are held by the exchange and become limit orders once a trade
     reaches their stop price.
