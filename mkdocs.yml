@@ -41,7 +41,6 @@ nav:
     - roundtrips: reference/analysis/roundtrips.md
   - brokers:
     - base: reference/brokers/base.md
-    - old_simulated: reference/brokers/old_simulated.md
     - simulated: reference/brokers/simulated.md
   - charting:
     - config: reference/charting/config.md
@@ -56,6 +55,7 @@ nav:
     - types: reference/core/types.md
   - datafeeds:
     - base: reference/datafeeds/base.md
+    - simulated: reference/datafeeds/simulated.md
   - indicators:
     - bar_fields: reference/indicators/bar_fields.md
     - base: reference/indicators/base.md
@@ -64,6 +64,8 @@ nav:
     - base: reference/recorders/base.md
     - pickle_recorder: reference/recorders/pickle_recorder.md
   - simulation:
+    - bar_decomposers: reference/simulation/bar_decomposers.md
+    - dbn_readers: reference/simulation/dbn_readers.md
     - exchange: reference/simulation/exchange.md
   - strategies:
     - base: reference/strategies/base.md

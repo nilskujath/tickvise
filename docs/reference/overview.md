@@ -54,7 +54,7 @@ hide:
 
     ---
 
-    [:material-link-variant: View `simulation` package API](simulation/exchange.md)
+    [:material-link-variant: View `simulation` package API](simulation/bar_decomposers.md)
 
 -   __strategies__&nbsp;&nbsp;
 

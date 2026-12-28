@@ -11,6 +11,10 @@ from .base import DatafeedConnectorBase
 class SimulatedDatafeedConnector(DatafeedConnectorBase):
     """
     Datafeed connector that passes data stream requests on to a simulated exchange.
+
+    Unlike live datafeed connectors, it does not emit the market data events and
+    `DataStreamRejected` events itself.
+    The simulated exchange publishes them directly, which saves an indirection.
     """
 
     def __init__(self, event_bus: EventBus, exchange: SimulatedExchange) -> None:
