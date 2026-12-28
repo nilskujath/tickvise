@@ -13,7 +13,7 @@ from ..core.events import (
     Fill,
     CostReport,
     NewBar,
-    PositionRestored,
+    AccountStateReported,
 )
 from ..core.instruments import InstrumentBase
 from ..core.types import FillId, Quantity, SignedPositionSize
@@ -76,11 +76,6 @@ class Roundtrip:
             The fills of the roundtrip from entry to exit.
             A fill that flips the position belongs to both the roundtrip it closes and
                 the roundtrip it opens.
-        restored_entry:
-            The `PositionRestored` that opened the roundtrip, or `None` if a fill
-                opened it.
-            Its entry fills are not part of the event messages, so `fills` starts
-                after the entry and the position's cost basis is its entry price.
         pnl:
             Realized PnL of the roundtrip.
         costs:
@@ -116,7 +111,6 @@ class Roundtrip:
     entry_period_start:     EncodedTimestamp | None
     exit_period_start:      EncodedTimestamp | None
     fills:                  tuple[Fill, ...]
-    restored_entry:         PositionRestored | None
     pnl:                    EncodedMonetaryAmount
     costs:                  EncodedMonetaryAmount
     net_pnl:                EncodedMonetaryAmount
@@ -161,8 +155,6 @@ class _RoundtripInProgress:
             Differs from `Roundtrip`: the fills of the roundtrip processed so far, as a
                 list; calling `.completed` copies them into a tuple for use within
                 `Roundtrip`.
-        restored_entry:
-            Same as in `Roundtrip`.
         pnl:
             Differs from `Roundtrip`: `None` while the position is open and set only
                 once, by the exit fill, to the PnL of the whole roundtrip (the cash flow
@@ -196,7 +188,6 @@ class _RoundtripInProgress:
     cash_flow:              EncodedMonetaryAmount
     max_position:           Quantity
     fills:                  list[Fill]
-    restored_entry:         PositionRestored | None = None
     pnl:                    EncodedMonetaryAmount | None = None
     mfe:                    EncodedMonetaryAmount = EncodedMonetaryAmount(0)
     mae:                    EncodedMonetaryAmount = EncodedMonetaryAmount(0)
@@ -256,9 +247,8 @@ class _RoundtripInProgress:
         # The costs of a flipping entry or exit fill are split in proportion to the
         # contracts it opens and closes (from flat, all of them are opened; to flat,
         # all of them are closed); the remainder of the integer division goes to the
-        # closing part, so the two parts add up to the reported costs exactly; a
-        # roundtrip opened by a restored position has no entry fill
-        entry_fill = self.fills[0] if self.restored_entry is None else None
+        # closing part, so the two parts add up to the reported costs exactly
+        entry_fill = self.fills[0]
         costs = 0
         for fill in self.fills:
             cost = reported_costs.get(fill.fill_id)
@@ -279,7 +269,6 @@ class _RoundtripInProgress:
             entry_period_start=self.entry_period_start,
             exit_period_start=self.exit_period_start,
             fills=tuple(self.fills),
-            restored_entry=self.restored_entry,
             pnl=self.pnl,
             costs=EncodedMonetaryAmount(costs),
             net_pnl=EncodedMonetaryAmount(self.pnl - costs),
@@ -325,9 +314,12 @@ def extract_roundtrips(events: Iterable[EventMessageBase]) -> Iterator[Roundtrip
         In live trading, a fill recorded after its bar has completed but before the
         bar's `NewBar` counts towards the previous bar.
 
-        A `PositionRestored` that opens a roundtrip restores a position whose entry
-        fills are not part of the event messages, so the position's cost basis is used
-        as its entry price.
+        Roundtrips only cover what was traded during the run.
+        A position the account already held when the run started (as reported by an
+        `AccountStateReported`) opens no roundtrip, since its entry fills are not part
+        of the event messages.
+        The fills of its instrument are skipped until the position is flat for the
+        first time.
 
         A cost report may arrive after the exit bar of its roundtrip, since Interactive
         Brokers reports the costs of an execution separately from the execution itself.
@@ -346,9 +338,21 @@ def extract_roundtrips(events: Iterable[EventMessageBase]) -> Iterator[Roundtrip
         defaultdict(deque)
     )
     reported_costs: dict[FillId, EncodedMonetaryAmount] = {}
+    # Instruments whose position was opened before the run and has not been flat since
+    not_yet_flat: set[InstrumentBase] = set()
 
     for event in events:
         match event:
+            case AccountStateReported() as reported:
+                if reported.signed_position_size != 0:
+                    not_yet_flat.add(reported.instrument)
+                continue
+
+            case Fill() as fill if fill.instrument in not_yet_flat:
+                if fill.signed_position_size == 0:
+                    not_yet_flat.remove(fill.instrument)
+                continue
+
             case Fill() as fill:
                 instrument = fill.instrument
                 size_after = fill.signed_position_size
@@ -398,28 +402,6 @@ def extract_roundtrips(events: Iterable[EventMessageBase]) -> Iterator[Roundtrip
                         max_position=Quantity(abs(size_after)),
                         fills=[fill],
                     )
-
-            case PositionRestored() as restored:
-                # Opening a position whose entry fills are not part of the events
-                instrument = restored.instrument
-                size_after = restored.signed_position_size
-                roundtrip_count[instrument] += 1
-                open_roundtrips[instrument] = _RoundtripInProgress(
-                    instrument=instrument,
-                    number=roundtrip_count[instrument],
-                    side=PositionSide.LONG if size_after > 0 else PositionSide.SHORT,
-                    size=size_after,
-                    cash_flow=EncodedMonetaryAmount(
-                        round(
-                            -size_after
-                            * restored.position_cost_basis
-                            * instrument.multiplier
-                        )
-                    ),
-                    max_position=Quantity(abs(size_after)),
-                    fills=[],
-                    restored_entry=restored,
-                )
 
             case NewBar() as bar:
                 instrument = bar.instrument

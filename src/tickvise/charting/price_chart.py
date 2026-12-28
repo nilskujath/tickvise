@@ -24,7 +24,7 @@ from ..core.events import (
     InstrumentRelated,
     Fill,
     NewBar,
-    PositionRestored,
+    AccountStateReported,
 )
 from ..core.instruments import InstrumentBase
 from ..indicators.base import IndicatorBase, IndicatorName
@@ -150,8 +150,8 @@ def generate_price_charts(
 
     Events are grouped by the instrument they relate to; events not related to an
     instrument (e.g., `ShutdownDecided`) are ignored.
-    Every instrument gets a figure, even one without bars (e.g., with only a fill from
-    a position restored on reconnect), so that no instrument activity goes unnoticed.
+    Every instrument gets a figure, even one without bars (e.g., with only an account
+    state reported at start), so that no instrument activity goes unnoticed.
 
     Each figure consists of the following panels, from top to bottom: the position
     panel (signed position size), panels for indicators with negative plot groups, the
@@ -248,10 +248,10 @@ def price_charts_from_values(
     # recorded before it (see the implementation note of `generate_price_charts`)
     bars_recorded: dict[InstrumentBase, int] = defaultdict(int)
     fill_bar_indices: dict[InstrumentBase, list[int]] = defaultdict(list)
-    # Event messages that report a position (fills and restored positions), each with
+    # Event messages that report a position (fills and account states), each with
     # the index of its bar
     position_reports: dict[
-        InstrumentBase, list[tuple[int, Fill | PositionRestored]]
+        InstrumentBase, list[tuple[int, Fill | AccountStateReported]]
     ] = defaultdict(list)
 
     for event in events:
@@ -263,7 +263,7 @@ def price_charts_from_values(
                 fill_bar_indices[event.instrument].append(
                     bars_recorded[event.instrument]
                 )
-            if isinstance(event, (Fill, PositionRestored)):
+            if isinstance(event, (Fill, AccountStateReported)):
                 position_reports[event.instrument].append(
                     (bars_recorded[event.instrument], event)
                 )
@@ -588,7 +588,7 @@ def price_charts_from_values(
                 else -first_fill.filled_qty
             )
 
-        # Position after the last fill or restored position of each bar, keyed by bar
+        # Position after the last fill or account state of each bar, keyed by bar
         # index
         position_after_bar: dict[int, int] = {}
         for k, report in position_reports[instrument]:
