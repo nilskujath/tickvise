@@ -32,25 +32,29 @@ class BarDecomposerBase(ABC):
     have formed the bars.
     Bars are taken one at a time from an iterator and their trades and quotes are
     yielded one at a time, since market data is usually too big to be held in memory.
+    Each bar is yielded after its trades and quotes, so strategies can receive it.
 
     Subclasses must implement the following method:
 
     - [`._decompose_bar`](bar_decomposers.md#tickvise.simulation.bar_decomposers.BarDecomposerBase._decompose_bar)
     """
 
-    def decompose(self, bars: Iterator[NewBar]) -> Iterator[NewTrade | NewQuote]:
+    def market_replay(
+        self, bars: Iterator[NewBar]
+    ) -> Iterator[NewTrade | NewQuote | NewBar]:
         """
-        Decomposes bars into the trades and quotes that may have formed them.
+        Turns bars into a replay of the trades and quotes that may have formed them.
 
         Parameters:
             bars:
                 The bars to decompose, in chronological order.
 
         Returns:
-            The trades and quotes of all bars, in chronological order.
+            Each bar's trades and quotes followed by the bar, in chronological order.
         """
         for bar in bars:
             yield from self._decompose_bar(bar)
+            yield bar
 
     @abstractmethod
     def _decompose_bar(self, bar: NewBar) -> Iterator[NewTrade | NewQuote]:
