@@ -7,7 +7,7 @@ production-ready strategies.
 
 from math import isnan
 
-from ..core.events import NewBar
+from ..core.events import NewBar, NewQuote, NewTrade
 from ..core.instruments import InstrumentBase
 from ..core.types import BarInterval, Quantity, TradeSide
 
@@ -112,3 +112,15 @@ class SMACrossover(StrategyBase):
             self.submit_order(
                 TradeSide.SELL, Quantity(position - target_position), event.close
             )
+
+    def on_trade(self, event: NewTrade) -> None:
+        """
+        Implement the abstract `on_trade` method; the strategy trades on bars only.
+        """
+        pass
+
+    def on_quote(self, event: NewQuote) -> None:
+        """
+        Implement the abstract `on_quote` method; the strategy trades on bars only.
+        """
+        pass

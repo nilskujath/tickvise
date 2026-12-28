@@ -53,12 +53,14 @@ class StrategyBase(SubscriberBase):
 
     A trading strategy component executes the trading logic based on incoming market
     data and order/fill status information from the broker.
-    The following event messages are observed: `NewBar`, `DataStreamRejected`,
-    `OrderSubmitted`, `OrderRejected`, `OrderCancelled`, `CancellationRejected`, `Fill`,
-    `OrderExpired`, `AccountStateReported`, `AccountStateRejected`.
+    The following event messages are observed: `NewBar`, `NewTrade`, `NewQuote`,
+    `DataStreamRejected`, `OrderSubmitted`, `OrderRejected`, `OrderCancelled`,
+    `CancellationRejected`, `Fill`, `OrderExpired`, `AccountStateReported`,
+    `AccountStateRejected`.
 
-    Subclasses must implement the `.on_bar` abstract method to define the core trading
-    logic.
+    Subclasses must implement the `.on_bar`, `.on_trade` and `.on_quote` abstract
+    methods to define the core trading logic.
+    A strategy that does not act on one of them implements it with `pass`.
 
     Danger:
         Strategies filter events by instrument, which allows multiple strategies on the
@@ -71,6 +73,8 @@ class StrategyBase(SubscriberBase):
 
     SUBSCRIBE_TO: ClassVar[tuple[type[EventMessageBase], ...]] = (
         NewBar,
+        NewTrade,
+        NewQuote,
         DataStreamRejected,
         OrderSubmitted,
         OrderRejected,
@@ -128,7 +132,9 @@ class StrategyBase(SubscriberBase):
             self.request_data_stream(instrument, NewBar, self._bar_interval)
 
     @contextmanager
-    def _bar_context(self, instrument: InstrumentBase) -> Generator[None, None, None]:
+    def _instrument_context(
+        self, instrument: InstrumentBase
+    ) -> Generator[None, None, None]:
         """
         Context manager that temporarily binds `_current_instrument` to the given
         instrument for the duration of the `with` block.
@@ -161,7 +167,7 @@ class StrategyBase(SubscriberBase):
         Parameters:
             instrument:
                 Instrument to query; defaults to `_current_instrument` when called
-                    inside a `_bar_context`.
+                    inside a `_instrument_context`.
 
         Returns:
             The net signed position size, or `0` if no position is held.
@@ -182,7 +188,7 @@ class StrategyBase(SubscriberBase):
         Parameters:
             instrument:
                 Instrument to query; defaults to `_current_instrument` when called
-                    inside a `_bar_context`.
+                    inside a `_instrument_context`.
 
         Returns:
             The cost basis as an `EncodedPrice`, or `None` if no position is held.
@@ -200,7 +206,7 @@ class StrategyBase(SubscriberBase):
         Parameters:
             instrument:
                 Instrument to query; defaults to `_current_instrument` when called
-                    inside a `_bar_context`.
+                    inside a `_instrument_context`.
 
         Returns:
             List of active `OrderRequest` events.
@@ -218,7 +224,7 @@ class StrategyBase(SubscriberBase):
         Parameters:
             instrument:
                 Instrument to query; defaults to `_current_instrument` when called
-                    inside a `_bar_context`.
+                    inside a `_instrument_context`.
 
         Returns:
             List of pending `OrderRequest` events.
@@ -236,7 +242,7 @@ class StrategyBase(SubscriberBase):
         Parameters:
             instrument:
                 Instrument to query; defaults to `_current_instrument` when called
-                    inside a `_bar_context`
+                    inside a `_instrument_context`
 
         Returns:
             List of pending `CancellationRequest` events.
@@ -384,6 +390,38 @@ class StrategyBase(SubscriberBase):
         """
         ...
 
+    @abstractmethod
+    def on_trade(self, event: NewTrade) -> None:
+        """
+        Called when a new trade is received for an instrument this strategy trades.
+
+        Subclasses implement their trading logic here.
+        Query methods like `position()`, `active_orders()`, etc. default to the trade's
+        instrument and only require an explicit instrument argument when querying an
+        instrument other than the one currently being processed.
+
+        Parameters:
+            event:
+                The trade event.
+        """
+        ...
+
+    @abstractmethod
+    def on_quote(self, event: NewQuote) -> None:
+        """
+        Called when a new quote is received for an instrument this strategy trades.
+
+        Subclasses implement their trading logic here.
+        Query methods like `position()`, `active_orders()`, etc. default to the quote's
+        instrument and only require an explicit instrument argument when querying an
+        instrument other than the one currently being processed.
+
+        Parameters:
+            event:
+                The quote event.
+        """
+        ...
+
     def register_indicator(self, indicator: IndicatorBase) -> IndicatorBase:
         """
         Register an indicator to be updated automatically on each new bar.
@@ -451,6 +489,10 @@ class StrategyBase(SubscriberBase):
         match event_message:
             case NewBar():
                 self._on_new_bar(event_message)
+            case NewTrade():
+                self._on_new_trade(event_message)
+            case NewQuote():
+                self._on_new_quote(event_message)
             case DataStreamRejected():
                 self._on_data_stream_rejected(event_message)
             case OrderSubmitted():
@@ -484,11 +526,45 @@ class StrategyBase(SubscriberBase):
             event:
                 The completed bar event.
         """
-        with self._bar_context(event.instrument):
+        with self._instrument_context(event.instrument):
             self._update_indicators(event)
             if event.is_historical or event.instrument in self._awaiting_account_state:
                 return
             self.on_bar(event)
+
+    def _on_new_trade(self, event: NewTrade) -> None:
+        """
+        Handle a `NewTrade` event by entering the instrument context and running the
+        strategy logic implemented via `.on_trade`.
+
+        Historical trades and trades that arrive before the account state of their
+        instrument do not trigger trading logic, as for bars.
+
+        Parameters:
+            event:
+                The trade event.
+        """
+        with self._instrument_context(event.instrument):
+            if event.is_historical or event.instrument in self._awaiting_account_state:
+                return
+            self.on_trade(event)
+
+    def _on_new_quote(self, event: NewQuote) -> None:
+        """
+        Handle a `NewQuote` event by entering the instrument context and running the
+        strategy logic implemented via `.on_quote`.
+
+        Historical quotes and quotes that arrive before the account state of their
+        instrument do not trigger trading logic, as for bars.
+
+        Parameters:
+            event:
+                The quote event.
+        """
+        with self._instrument_context(event.instrument):
+            if event.is_historical or event.instrument in self._awaiting_account_state:
+                return
+            self.on_quote(event)
 
     def _on_data_stream_rejected(self, event: DataStreamRejected) -> None:
         """
