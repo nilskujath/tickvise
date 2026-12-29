@@ -24,12 +24,6 @@ class PickleRecorder(RecorderBase):
     native Python objects.
     """
 
-    SUBSCRIBE_TO = tuple(EventMessageBase.__subclasses__())
-    """
-    Subscribe to all existing event messages (that is, all subclasses of
-    `EventMessageBase`).
-    """
-
     def __init__(self, event_bus: EventBus, output_path: Path) -> None:
         """
         Parameters:
@@ -41,7 +35,8 @@ class PickleRecorder(RecorderBase):
         self._output_path = output_path
         self._output_file: BufferedWriter | None = None
 
-        super().__init__(event_bus)
+        super().__init__(event_bus, instruments=set())
+        event_bus.subscribe_to_all(self)
 
     def _event_loop(self) -> None:
         """

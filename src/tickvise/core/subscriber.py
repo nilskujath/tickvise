@@ -13,9 +13,10 @@ from typing         import Any, ClassVar, Self
 
 
 # fmt: off
-from .eventbus  import EventBus
-from .events    import EventMessageBase, ShutdownDecided
-from .types     import Reason
+from .eventbus      import EventBus
+from .events        import EventMessageBase, ShutdownDecided
+from .instruments   import InstrumentBase
+from .types         import Reason
 # fmt: on
 
 
@@ -104,8 +105,8 @@ class SubscriberBase(HasPostInitHook):
 
     Subclasses override the `SUBSCRIBE_TO` class variable to declare which event
     message types they want to receive.
-    Every component is automatically subscribed to receive `ShutdownDecided` event
-    messages.
+    A component receives these event messages only for its instruments.
+    Every component also receives `ShutdownDecided` event messages.
     """
 
     SUBSCRIBE_TO: ClassVar[tuple[type[EventMessageBase], ...]] = ()
@@ -134,16 +135,22 @@ class SubscriberBase(HasPostInitHook):
         instance._event_bus = event_bus
         return instance
 
-    def __init__(self, event_bus: EventBus) -> None:
+    def __init__(self, event_bus: EventBus, instruments: set[InstrumentBase]) -> None:
         """
         Subscribe to the event message types in `SUBSCRIBE_TO` on the given event bus.
+
+        Parameters:
+            event_bus:
+                Event bus to subscribe to.
+            instruments:
+                Instruments whose event messages to receive.
         """
         # Create the queue before subscribing (deliveries can arrive right after)
         self._queue: SimpleQueue[EventMessageBase] = SimpleQueue()
         self._event_loop_thread: Thread = Thread(
             target=self._run, name=type(self).__name__
         )
-        self._event_bus.subscribe(self, *self.SUBSCRIBE_TO, ShutdownDecided)
+        self._event_bus.subscribe(self, *self.SUBSCRIBE_TO, instruments=instruments)
 
     def _post_init_hook(self) -> None:
         """

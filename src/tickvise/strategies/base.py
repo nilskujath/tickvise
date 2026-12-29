@@ -119,7 +119,7 @@ class StrategyBase(SubscriberBase):
         # Instruments whose account state has not been reported yet
         self._awaiting_account_state: set[InstrumentBase] = set(instruments)
         # fmt: on
-        super().__init__(event_bus)
+        super().__init__(event_bus, instruments)
 
     def _post_init_hook(self) -> None:
         """

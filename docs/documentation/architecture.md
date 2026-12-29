@@ -137,8 +137,8 @@ After the strategy (or strategies) have been initialized, the exchange's
 ```python
 event_bus = EventBus()
 exchange = SimulatedExchange(read_dbn_mbp1(path, mnq), event_bus)
-SimulatedBrokerConnector(event_bus, exchange)
-SimulatedDatafeedConnector(event_bus, exchange)
+SimulatedBrokerConnector(event_bus, {mnq}, exchange)
+SimulatedDatafeedConnector(event_bus, {mnq}, exchange)
 MyStrategy(event_bus, instruments={mnq})
 exchange.run_simulation()
 ```

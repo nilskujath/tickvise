@@ -9,7 +9,8 @@ from typing         import Protocol
 
 
 # fmt: off
-from .events    import EventMessageBase, ShutdownDecided
+from .events        import EventMessageBase, InstrumentRelated, ShutdownDecided
+from .instruments   import InstrumentBase
 # fmt: on
 
 
@@ -32,14 +33,27 @@ class SubscriberLike(Protocol):
 class EventBus:
     """
     Delivers event messages to the system components that subscribed to them.
+
+    Event messages are routed by their type and instrument.
+    `ShutdownDecided` is the only event message not about an instrument, and it is
+    delivered to every subscriber.
     """
 
     def __init__(self) -> None:
-        self._subscribers_by_event_type: dict[
-            type[EventMessageBase], tuple[SubscriberLike, ...]
+        self._subscribers: dict[
+            tuple[type[EventMessageBase], InstrumentBase], tuple[SubscriberLike, ...]
         ] = {}
         """
-        Dict mapping each event message type to its subscribers.
+        Dict mapping each event message type and instrument to its subscribers.
+        """
+        self._subscribers_to_all: tuple[SubscriberLike, ...] = ()
+        """
+        Subscribers that receive every event message (e.g., a recorder).
+        """
+        self._all_subscribers: tuple[SubscriberLike, ...] = ()
+        """
+        Every subscriber, in order of first subscription, for delivering
+        `ShutdownDecided`.
         """
         self._idle_or_shutdown: Condition = Condition()
         """
@@ -67,42 +81,76 @@ class EventBus:
         """
 
     def subscribe(
-        self, subscriber: SubscriberLike, *event_types: type[EventMessageBase]
+        self,
+        subscriber: SubscriberLike,
+        *event_types: type[EventMessageBase],
+        instruments: set[InstrumentBase],
     ) -> None:
         """
-        Register a subscriber to receive event messages of the given types.
+        Register a subscriber for event messages of the given types and instruments.
 
         Only event messages of exactly these types are delivered, not of their
         subclasses.
-        Repeated subscriptions to the same type are ignored.
+        Repeated subscriptions to the same type and instrument are ignored.
+        Every subscriber also receives `ShutdownDecided`.
         """
         with self._delivery_lock:
+            if subscriber not in self._all_subscribers:
+                self._all_subscribers = (*self._all_subscribers, subscriber)
+
             for event_type in event_types:
-                current = self._subscribers_by_event_type.get(event_type, ())
+                for instrument in instruments:
+                    current = self._subscribers.get((event_type, instrument), ())
 
-                if subscriber in current:
-                    continue
+                    if subscriber in current:
+                        continue
 
-                # Replace the tuple instead of changing it (a publisher may be iterating
-                # over the old one)
-                self._subscribers_by_event_type[event_type] = (*current, subscriber)
+                    # Replace the tuple instead of changing it (a publisher may be
+                    # iterating over the old one)
+                    self._subscribers[event_type, instrument] = (*current, subscriber)
+
+    def subscribe_to_all(self, subscriber: SubscriberLike) -> None:
+        """
+        Register a subscriber to receive every event message.
+
+        Meant for components that observe the system (e.g., a recorder).
+        Repeated subscriptions are ignored.
+        """
+        with self._delivery_lock:
+            if subscriber not in self._all_subscribers:
+                self._all_subscribers = (*self._all_subscribers, subscriber)
+
+            if subscriber not in self._subscribers_to_all:
+                self._subscribers_to_all = (*self._subscribers_to_all, subscriber)
 
     def publish(self, event_message: EventMessageBase) -> None:
         """
-        Hand an event message to every subscriber of its type.
+        Hand an event message to every subscriber of its type and instrument.
 
         After a `ShutdownDecided`, `wait_until_idle_or_shutdown` returns immediately,
         even if deliveries are still unprocessed.
-        """
-        if isinstance(event_message, ShutdownDecided):
-            with self._idle_or_shutdown:
-                self._shutting_down = True
-                self._idle_or_shutdown.notify_all()
 
-        self._deliver(
-            event_message=event_message,
-            subscribers=self._subscribers_by_event_type.get(type(event_message), ()),
-        )
+        Raises:
+            TypeError:
+                If the event message is neither `ShutdownDecided` nor about an
+                instrument.
+        """
+        match event_message:
+            case ShutdownDecided():
+                with self._idle_or_shutdown:
+                    self._shutting_down = True
+                    self._idle_or_shutdown.notify_all()
+                subscribers = self._all_subscribers
+            case InstrumentRelated():
+                subscribers = self._subscribers_to_all + self._subscribers.get(
+                    (type(event_message), event_message.instrument), ()
+                )
+            case _:
+                raise TypeError(
+                    f"{type(event_message).__name__} is not about an instrument"
+                )
+
+        self._deliver(event_message=event_message, subscribers=subscribers)
 
     def _deliver(
         self, event_message: EventMessageBase, subscribers: tuple[SubscriberLike, ...]
