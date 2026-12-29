@@ -5,8 +5,6 @@ Configuration types for the charting module.
 from dataclasses import dataclass, field
 from enum import Enum, StrEnum, auto
 
-from ..indicators.base import IndicatorName
-
 type PlotGroup = int
 """
 Panel assignment for an indicator plot.
@@ -102,8 +100,7 @@ class IndicatorPlotConfig:
     Parameters:
         plot_group:
             Panel assignment for the indicator (see `PlotGroup`).
-            None keeps the default (price-scale indicators on the price panel, all
-                others on their own panel each).
+            None keeps the default (the price panel).
         style:
             Rendering style for the indicator.
             None keeps the default (`PlotStyle.SOLID`).
@@ -144,9 +141,9 @@ class ChartConfig:
         bar_style:
             Rendering style for price bars.
         indicators:
-            Per-indicator plot configuration keyed by indicator name.
+            Per-indicator plot configuration keyed by indicator label.
             Indicators absent from this dict use defaults resolved at render time.
     """
 
     bar_style: BarStyle = BarStyle.CANDLESTICK
-    indicators: dict[IndicatorName, IndicatorPlotConfig] = field(default_factory=dict)
+    indicators: dict[str, IndicatorPlotConfig] = field(default_factory=dict)

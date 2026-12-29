@@ -5,10 +5,9 @@ Generates price charts from event messages (e.g., as recorded by `PickleRecorder
 import math
 
 from collections import defaultdict
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import timedelta
-from itertools import count
 from typing import Any
 
 from matplotlib.axes import Axes
@@ -27,7 +26,6 @@ from ..core.events import (
     AccountStateReported,
 )
 from ..core.instruments import InstrumentBase
-from ..indicators.base import IndicatorBase, IndicatorName
 from .config import (
     POSITION_PANEL_PLOT_GROUP,
     BarStyle,
@@ -67,8 +65,8 @@ as bars and has no line style).
 
 PALETTE: list[Color] = list(Color)
 """
-Colors assigned to indicators by default, cycled through in the order of the
-indicators passed to the chart.
+Colors assigned to indicators by default, cycled through in the order their labels
+first appear.
 """
 
 BUY_MARKER: MplPath = MplPath(
@@ -117,33 +115,24 @@ class _ResolvedIndicatorPlotConfig:
     hidden: bool
 
 
-def indicator_values(
-    bar: NewBar, indicators: tuple[IndicatorBase, ...]
-) -> dict[IndicatorName, float]:
+def no_indicator_values(bar: NewBar) -> dict[str, float]:
     """
-    Update the indicators with the bar and return their decoded values after it.
+    Returns no indicator values, for charts without indicators.
 
     Parameters:
         bar:
-            The bar to feed into the indicators.
-        indicators:
-            The indicators to update.
+            The bar (unused).
 
     Returns:
-        Mapping of each indicator's name to its value (`NaN` during warmup).
+        An empty dict.
     """
-    values: dict[IndicatorName, float] = {}
-    for indicator in indicators:
-        indicator.update(bar)
-        value = indicator[bar.instrument, bar.bar_interval, -1]
-        values[indicator.name] = value
-    return values
+    return {}
 
 
 def generate_price_charts(
     events: Iterable[EventMessageBase],
     config: ChartConfig | None = None,
-    indicators: Iterable[IndicatorBase] = (),
+    indicator_values: Callable[[NewBar], dict[str, float]] = no_indicator_values,
 ) -> dict[InstrumentBase, Figure]:
     """
     Generate one price chart per instrument from a list of event messages.
@@ -164,13 +153,13 @@ def generate_price_charts(
     first bar on; the profit and loss shading starts at the first fill, since the
     cost basis before it is unknown.
 
-    Bars are taken from `NewBar` events, and indicator values are computed by feeding
-    these bars to `indicators`; fills and position data are taken from `Fill` events.
+    Bars are taken from `NewBar` events, and indicator values are obtained by calling
+    `indicator_values` with each bar, in order; fills and position data are taken from
+    `Fill` events.
 
     Indicator plot configs are resolved per instrument (because of the possibility of
-    multi-strategy runs): by default, indicators on the price scale are drawn on the
-    price panel and all others each on their own panel below it, with colors assigned
-    from the `Color` palette.
+    multi-strategy runs): by default, indicators are drawn on the price panel, with
+    colors assigned from the `Color` palette.
     Fields set in `config` override these defaults; fields left at None keep them.
 
     Parameters:
@@ -179,9 +168,9 @@ def generate_price_charts(
                 a pre-filtered slice of them).
         config:
             Chart configuration. If None, all defaults are used.
-        indicators:
-            Fresh (not yet updated) instances of the indicators to draw (e.g., the same
-                ones the strategy registered: `[SMA(10, Close()), SMA(20, Close())]`).
+        indicator_values:
+            Called with each bar, in order, and returns the values to draw after it,
+                keyed by label (e.g., `{"SMA 10": sma.value}` after `sma.update`).
 
     Returns:
         Mapping of each instrument found in `events` to its figure.
@@ -201,20 +190,16 @@ def generate_price_charts(
         charts (e.g., one per roundtrip).
     """
 
-    indicators = tuple(indicators)
     events = list(events)
     values = {
-        event: indicator_values(event, indicators)
-        for event in events
-        if isinstance(event, NewBar)
+        event: indicator_values(event) for event in events if isinstance(event, NewBar)
     }
-    return price_charts_from_values(events, indicators, values, config)
+    return price_charts_from_values(events, values, config)
 
 
 def price_charts_from_values(
     events: list[EventMessageBase],
-    indicators: tuple[IndicatorBase, ...],
-    values: dict[NewBar, dict[IndicatorName, float]],
+    values: dict[NewBar, dict[str, float]],
     config: ChartConfig | None = None,
 ) -> dict[InstrumentBase, Figure]:
     """
@@ -225,10 +210,8 @@ def price_charts_from_values(
     Parameters:
         events:
             Event messages to chart.
-        indicators:
-            The indicators whose values to draw.
         values:
-            Values of the indicators after each bar in `events`.
+            Values of the indicators after each bar in `events`, keyed by label.
         config:
             Chart configuration. If None, all defaults are used.
 
@@ -276,22 +259,14 @@ def price_charts_from_values(
         # ——————————————————————————————————————————————————————————————————————————————
         # Resolve each indicator's plot config (overwrite defaults with user config)
 
-        # Defaults: price-scale indicators on the price panel, all others each on
-        # their own panel, solid lines, and colors from the palette; only the fields
-        # the user set (not None) override them
-        auto_plot_groups = count(1)
-        plot_configs: dict[IndicatorName, _ResolvedIndicatorPlotConfig] = {}
-        for i, indicator in enumerate(indicators if bars else ()):
-            default_plot_group = (
-                0 if indicator.ON_PRICE_SCALE else next(auto_plot_groups)
-            )
-            user = chart_config.indicators.get(indicator.name, IndicatorPlotConfig())
-            plot_configs[indicator.name] = _ResolvedIndicatorPlotConfig(
-                plot_group=(
-                    user.plot_group
-                    if user.plot_group is not None
-                    else default_plot_group
-                ),
+        # Defaults: the price panel, solid lines, and colors from the palette; only the
+        # fields the user set (not None) override them
+        labels = dict.fromkeys(label for bar in bars for label in values[bar])
+        plot_configs: dict[str, _ResolvedIndicatorPlotConfig] = {}
+        for i, label in enumerate(labels):
+            user = chart_config.indicators.get(label, IndicatorPlotConfig())
+            plot_configs[label] = _ResolvedIndicatorPlotConfig(
+                plot_group=user.plot_group if user.plot_group is not None else 0,
                 style=user.style or PlotStyle.SOLID,
                 color=user.color or PALETTE[i % len(PALETTE)],
                 hidden=user.hidden,
@@ -436,7 +411,7 @@ def price_charts_from_values(
             indicator_x: list[float] = []
             indicator_y: list[float] = []
             for bar in bars:
-                value = values[bar][name]
+                value = values[bar].get(name, math.nan)
                 if math.isnan(value):
                     continue
                 indicator_x.append(bar.period_start / NS_PER_DAY)

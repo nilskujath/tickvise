@@ -4,7 +4,7 @@ charts summarizing all roundtrips of an instrument.
 """
 
 from collections import defaultdict, deque
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from itertools import accumulate, chain
 from statistics import mean
 
@@ -12,7 +12,6 @@ from matplotlib.figure import Figure
 from matplotlib.ticker import MaxNLocator
 
 from ..analysis.roundtrips import BarCount, Roundtrip
-from ..indicators.base import IndicatorName
 from ..core.encodings import (
     MONETARY_AMOUNT_ENCODING,
     EncodedMonetaryAmount,
@@ -20,9 +19,8 @@ from ..core.encodings import (
 )
 from ..core.events import EventMessageBase, InstrumentRelated, NewBar
 from ..core.instruments import InstrumentBase
-from ..indicators.base import IndicatorBase
 from .config import ChartConfig
-from .price_chart import indicator_values, price_charts_from_values
+from .price_chart import no_indicator_values, price_charts_from_values
 
 
 def _split_into_bars(
@@ -62,10 +60,8 @@ def _events_around_roundtrips(
     events: Iterable[EventMessageBase],
     roundtrips: Iterable[Roundtrip],
     context_bars: BarCount,
-    indicators: tuple[IndicatorBase, ...] = (),
-) -> tuple[
-    dict[Roundtrip, list[EventMessageBase]], dict[NewBar, dict[IndicatorName, float]]
-]:
+    indicator_values: Callable[[NewBar], dict[str, float]] = no_indicator_values,
+) -> tuple[dict[Roundtrip, list[EventMessageBase]], dict[NewBar, dict[str, float]]]:
     """
     Return the event messages of each roundtrip's instrument from `context_bars` bars
     before its entry bar to `context_bars` bars after its exit bar.
@@ -82,9 +78,9 @@ def _events_around_roundtrips(
         context_bars:
             Number of bars before the entry bar and after the exit bar; fewer at the
                 start and end of the event messages.
-        indicators:
-            Fresh indicators, updated with every bar, so that their values are warmed
-                up when a roundtrip's window starts.
+        indicator_values:
+            Called with every bar, in order, so that the indicator values are warmed up
+                when a roundtrip's window starts.
 
     Returns:
         The event messages around each roundtrip, in the order they were recorded,
@@ -107,15 +103,15 @@ def _events_around_roundtrips(
     open_windows: dict[InstrumentBase, list[Roundtrip]] = defaultdict(list)
     bars_after_exit_left: dict[Roundtrip, BarCount] = {}
     windows: dict[Roundtrip, list[EventMessageBase]] = {}
-    values: dict[NewBar, dict[IndicatorName, float]] = {}
-    recent_values: dict[
-        InstrumentBase, deque[tuple[NewBar, dict[IndicatorName, float]]]
-    ] = defaultdict(lambda: deque(maxlen=context_bars))
+    values: dict[NewBar, dict[str, float]] = {}
+    recent_values: dict[InstrumentBase, deque[tuple[NewBar, dict[str, float]]]] = (
+        defaultdict(lambda: deque(maxlen=context_bars))
+    )
 
     for instrument, period_start, bar_events in _split_into_bars(events):
         # Every bar updates the indicators; values are kept only for windowed bars
         bar = bar_events[-1] if isinstance(bar_events[-1], NewBar) else None
-        bar_values = indicator_values(bar, indicators) if bar is not None else {}
+        bar_values = indicator_values(bar) if bar is not None else {}
 
         for roundtrip in starting.pop((instrument, period_start), []):
             windows[roundtrip] = list(chain.from_iterable(recent_bars[instrument]))
@@ -154,7 +150,7 @@ def generate_roundtrip_charts(
     roundtrips: Iterable[Roundtrip],
     context_bars: BarCount = 20,
     config: ChartConfig | None = None,
-    indicators: Iterable[IndicatorBase] = (),
+    indicator_values: Callable[[NewBar], dict[str, float]] = no_indicator_values,
 ) -> dict[Roundtrip, Figure]:
     """
     Generate one price chart per roundtrip, from `context_bars` bars before its entry
@@ -186,9 +182,9 @@ def generate_roundtrip_charts(
                 the start and end of the event messages.
         config:
             Chart configuration. If None, all defaults are used.
-        indicators:
-            Fresh (not yet updated) instances of the indicators to draw, computed over
-                all bars of the event messages.
+        indicator_values:
+            Called with every bar of the event messages, in order, and returns the
+                values to draw after it, keyed by label (see `generate_price_charts`).
 
     Returns:
         Mapping of each roundtrip to its figure.
@@ -197,12 +193,11 @@ def generate_roundtrip_charts(
         ValueError:
             If the entry bar of a roundtrip is not part of the event messages.
     """
-    indicators = tuple(indicators)
     windows, values = _events_around_roundtrips(
-        events, roundtrips, context_bars, indicators
+        events, roundtrips, context_bars, indicator_values
     )
     return {
-        roundtrip: price_charts_from_values(window, indicators, values, config)[
+        roundtrip: price_charts_from_values(window, values, config)[
             roundtrip.instrument
         ]
         for roundtrip, window in windows.items()
