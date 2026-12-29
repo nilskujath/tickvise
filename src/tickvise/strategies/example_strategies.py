@@ -5,11 +5,10 @@ These are educational references and/or dummy strategies to test the system, not
 production-ready strategies.
 """
 
-from math import isnan
-
+from ..core.encodings import price
 from ..core.events import NewBar, NewQuote, NewTrade
 from ..core.instruments import InstrumentBase
-from ..core.types import BarInterval, Quantity, TradeSide
+from ..core.types import BarInterval, Price, Quantity, TradeSide
 
 from ..indicators.moving_averages import SMA
 
@@ -22,10 +21,10 @@ class SMACrossover(StrategyBase):
     """
     A simple moving average crossover strategy.
 
-    Goes long when the fast SMA crosses above the slow SMA, and goes short when the
-    fast SMA crosses below the slow SMA.
-    Holds a single contract at a time and trades with limit orders at the triggering
-    bar's close price level.
+    Goes long one contract when the fast SMA crosses above the slow SMA, and closes the
+    position when the fast SMA crosses back below the slow SMA.
+    Trades with limit orders ten ticks beyond the triggering bar's close price level,
+    so that they are marketable and fill at the best bid or ask.
 
     Parameters:
         event_bus:
@@ -70,6 +69,7 @@ class SMACrossover(StrategyBase):
         self._bar_interval = bar_interval
         self._fast_sma = SMA(fast_period)
         self._slow_sma = SMA(slow_period)
+        self._limit_offset = Price(10 * instrument.tick_size)
 
     def on_start(self) -> None:
         """
@@ -81,45 +81,24 @@ class SMACrossover(StrategyBase):
         """
         Implement the abstract `on_bar` method with the crossover logic.
 
-        Skips bars where either SMA has not yet accumulated enough data, or where both
-        are equal.
-        Otherwise, the target position is one contract long while the fast SMA is above
-        the slow SMA, and one contract short while it is below, and a single order
-        covers the difference between the target and the current position.
-        An order that has not filled within the bar after its submission is cancelled,
-        and no new order is submitted before the broker has confirmed the cancellation:
-        until then, the order could still fill, and a new order on top of it could
-        overshoot the target position.
-
         Parameters:
             event:
                 The completed bar event.
         """
-        self._fast_sma.update(event.close)
-        self._slow_sma.update(event.close)
-        fast = self._fast_sma.value
-        slow = self._slow_sma.value
+        close = price(event.close)
+        self._fast_sma.update(close)
+        self._slow_sma.update(close)
+        fast, slow = self._fast_sma, self._slow_sma
 
-        if isnan(fast) or isnan(slow) or fast == slow:
-            return
+        crossed_above = fast[-2] <= slow[-2] and fast[-1] > slow[-1]
+        crossed_below = fast[-2] >= slow[-2] and fast[-1] < slow[-1]
 
-        if self.pending_orders() or self.active_orders():
-            cancelling = {cancel.order_id for cancel in self.pending_cancels()}
-            for order in self.active_orders():
-                if order.order_id not in cancelling:
-                    self.submit_cancel(order.order_id)
-            return
-
-        target_position = 1 if fast > slow else -1
-        position = self.position()
-        if position < target_position:
-            self.submit_order(
-                TradeSide.BUY, Quantity(target_position - position), event.close
-            )
-        elif position > target_position:
-            self.submit_order(
-                TradeSide.SELL, Quantity(position - target_position), event.close
-            )
+        if crossed_above and self.position() == 0:
+            buy_limit = Price(close + self._limit_offset)
+            self.submit_order(TradeSide.BUY, Quantity(1), buy_limit)
+        elif crossed_below and self.position() > 0:
+            sell_limit = Price(close - self._limit_offset)
+            self.submit_order(TradeSide.SELL, Quantity(self.position()), sell_limit)
 
     def on_trade(self, event: NewTrade) -> None:
         """
