@@ -35,10 +35,11 @@ from ..core.types import (
     BarInterval,
     SignedPositionSize,
     OrderId,
+    Price,
     Quantity,
     TradeSide,
 )
-from ..core.encodings import EncodedPrice, EncodedTimestamp
+from ..core.encodings import PRICE_ENCODING, EncodedPrice, EncodedTimestamp
 
 from ..core.eventbus import EventBus
 from ..core.subscriber import SubscriberBase
@@ -257,8 +258,8 @@ class StrategyBase(SubscriberBase):
         self,
         trade_side: TradeSide,
         qty: Quantity,
-        limit_price: EncodedPrice,
-        stop_price: EncodedPrice | None = None,
+        limit_price: Price,
+        stop_price: Price | None = None,
         instrument: InstrumentBase | None = None,
     ) -> OrderId:
         """
@@ -286,9 +287,28 @@ class StrategyBase(SubscriberBase):
 
         Returns:
             The generated order ID, which can be used to track and cancel the order.
+
+        Raises:
+            ValueError: If a price is not a multiple of the instrument's tick size.
         """
         instrument = instrument or self._current_instrument
         order_id = OrderId(uuid4())
+
+        tick_size = PRICE_ENCODING.encode(instrument.tick_size)
+        encoded_limit_price = PRICE_ENCODING.encode(limit_price)
+        encoded_stop_price = (
+            None if stop_price is None else PRICE_ENCODING.encode(stop_price)
+        )
+        if encoded_limit_price % tick_size != 0:
+            raise ValueError(
+                f"Limit price {limit_price} is not a multiple of the tick size "
+                f"{instrument.tick_size}."
+            )
+        if encoded_stop_price is not None and encoded_stop_price % tick_size != 0:
+            raise ValueError(
+                f"Stop price {stop_price} is not a multiple of the tick size "
+                f"{instrument.tick_size}."
+            )
 
         # Muted while the strategy may not trade: nothing is tracked or sent
         if self._is_muted:
@@ -299,8 +319,8 @@ class StrategyBase(SubscriberBase):
             order_id=order_id,
             trade_side=trade_side,
             qty=qty,
-            limit_price=limit_price,
-            stop_price=stop_price,
+            limit_price=encoded_limit_price,
+            stop_price=encoded_stop_price,
         )
 
         self._pending_orders[order_id] = event

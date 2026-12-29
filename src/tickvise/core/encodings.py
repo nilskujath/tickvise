@@ -168,6 +168,24 @@ encoded form (e.g., `PRICE_ENCODING.encode(Price(20000.25))` returns
 """
 
 
+def price(encoded_price: EncodedPrice) -> Price:
+    """
+    Return the decoded form of an encoded price.
+
+    Shorthand for
+    [`PRICE_ENCODING.decode`](encodings.md#tickvise.core.encodings.PRICE_ENCODING)
+    (e.g., `price(EncodedPrice(20_000_250_000_000))` returns `20000.25`).
+
+    Parameters:
+        encoded_price:
+            The price in its encoded form.
+
+    Returns:
+        The price in its decoded form.
+    """
+    return PRICE_ENCODING.decode(encoded_price)
+
+
 MONETARY_AMOUNT_ENCODING: Final = FixedPointEncoding[
     MonetaryAmount, EncodedMonetaryAmount
 ]()
