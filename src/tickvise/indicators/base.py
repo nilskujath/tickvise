@@ -6,13 +6,14 @@ from abc import ABC, abstractmethod
 from collections import deque
 
 
-class IndicatorBase(ABC):
+class IndicatorBase[Input](ABC):
     """
     Abstract base class for indicators.
 
     Each input fed via
     [`.update`](base.md#tickvise.indicators.base.IndicatorBase.update) gives the
     indicator its next value, e.g., a bar close or the value of another indicator.
+    `Input` is the type of one input (e.g., `float` for an SMA of bar closes).
     [`.peek`](base.md#tickvise.indicators.base.IndicatorBase.peek) returns the value
     the next input would give, without changing the indicator.
     Values are NaN until the indicator has seen enough inputs.
@@ -57,7 +58,7 @@ class IndicatorBase(ABC):
         """
         return self[-1]
 
-    def update(self, next_input: float) -> None:
+    def update(self, next_input: Input) -> None:
         """
         Feeds the next input and keeps the value it gives.
 
@@ -69,7 +70,7 @@ class IndicatorBase(ABC):
         self._remember(next_input)
         self._values.append(next_value)
 
-    def peek(self, next_input: float) -> float:
+    def peek(self, next_input: Input) -> float:
         """
         Returns the value the next input would give, without changing the indicator.
 
@@ -83,7 +84,7 @@ class IndicatorBase(ABC):
         return self._compute(next_input)
 
     @abstractmethod
-    def _compute(self, next_input: float) -> float:
+    def _compute(self, next_input: Input) -> float:
         """
         Computes the value the next input gives.
 
@@ -101,7 +102,7 @@ class IndicatorBase(ABC):
         ...
 
     @abstractmethod
-    def _remember(self, next_input: float) -> None:
+    def _remember(self, next_input: Input) -> None:
         """
         Keeps what the indicator needs of the next input to compute later values.
 

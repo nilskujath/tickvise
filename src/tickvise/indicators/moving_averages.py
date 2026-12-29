@@ -7,7 +7,7 @@ from collections import deque
 from .base import IndicatorBase
 
 
-class SMA(IndicatorBase):
+class SMA(IndicatorBase[float]):
     """
     Simple moving average of the last `period` inputs.
     """
