@@ -42,7 +42,7 @@ hide:
 
     ---
 
-    [:material-link-variant: View `indicators` package API](indicators/bar_fields.md)
+    [:material-link-variant: View `indicators` package API](indicators/base.md)
 
 -   __recorders__&nbsp;&nbsp;
 
