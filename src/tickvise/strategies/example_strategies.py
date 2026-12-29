@@ -11,7 +11,6 @@ from ..core.events import NewBar, NewQuote, NewTrade
 from ..core.instruments import InstrumentBase
 from ..core.types import BarInterval, Quantity, TradeSide
 
-from ..indicators.bar_fields import Close
 from ..indicators.moving_averages import SMA
 
 from ..core.eventbus import EventBus
@@ -31,8 +30,8 @@ class SMACrossover(StrategyBase):
     Parameters:
         event_bus:
             Event bus instance this component subscribes to and publishes through.
-        instruments:
-            Set of instruments this strategy trades.
+        instrument:
+            Instrument this strategy trades.
         bar_interval:
             Bar interval of the bars the strategy trades on.
         fast_period:
@@ -44,22 +43,21 @@ class SMACrossover(StrategyBase):
     def __init__(
         self,
         event_bus: EventBus,
-        instruments: set[InstrumentBase],
+        instrument: InstrumentBase,
         bar_interval: BarInterval,
         fast_period: int = 10,
         slow_period: int = 20,
     ) -> None:
         """
-        Initialize the strategy with its event bus, instruments, and SMA periods.
+        Initialize the strategy with its event bus, instrument, and SMA periods.
 
-        Registers a fast and slow SMA indicator, both computed from the triggering
-        bar's close price level.
+        Creates a fast and slow SMA, both fed with each bar's close price level.
 
         Parameters:
             event_bus:
                 Event bus instance this component subscribes to and publishes through.
-            instruments:
-                Set of instruments this strategy trades.
+            instrument:
+                Instrument this strategy trades.
             bar_interval:
                 Bar interval of the bars the strategy trades on.
             fast_period:
@@ -67,9 +65,17 @@ class SMACrossover(StrategyBase):
             slow_period:
                 Period for the slow SMA.
         """
-        super().__init__(event_bus, instruments, bar_interval)
-        self._fast_sma = self.register_indicator(SMA(fast_period, Close()))
-        self._slow_sma = self.register_indicator(SMA(slow_period, Close()))
+        super().__init__(event_bus, {instrument})
+        self._instrument = instrument
+        self._bar_interval = bar_interval
+        self._fast_sma = SMA(fast_period)
+        self._slow_sma = SMA(slow_period)
+
+    def on_start(self) -> None:
+        """
+        Implement the abstract `on_start` method by requesting the bar stream.
+        """
+        self.request_data_stream(self._instrument, NewBar, self._bar_interval)
 
     def on_bar(self, event: NewBar) -> None:
         """
@@ -89,8 +95,10 @@ class SMACrossover(StrategyBase):
             event:
                 The completed bar event.
         """
-        fast = self._fast_sma[event.instrument, event.bar_interval, -1]
-        slow = self._slow_sma[event.instrument, event.bar_interval, -1]
+        self._fast_sma.update(event.close)
+        self._slow_sma.update(event.close)
+        fast = self._fast_sma.value
+        slow = self._slow_sma.value
 
         if isnan(fast) or isnan(slow) or fast == slow:
             return

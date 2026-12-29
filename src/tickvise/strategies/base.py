@@ -36,12 +36,9 @@ from ..core.types import (
     SignedPositionSize,
     OrderId,
     Quantity,
-    Reason,
     TradeSide,
 )
 from ..core.encodings import EncodedPrice, EncodedTimestamp
-
-from ..indicators.base import IndicatorBase, IndicatorName
 
 from ..core.eventbus import EventBus
 from ..core.subscriber import SubscriberBase
@@ -58,13 +55,18 @@ class StrategyBase(SubscriberBase):
     `CancellationRejected`, `Fill`, `OrderExpired`, `AccountStateReported`,
     `AccountStateRejected`.
 
-    Subclasses must implement the `.on_bar`, `.on_trade` and `.on_quote` abstract
-    methods to define the core trading logic.
+    Subclasses must implement the `.on_start`, `.on_bar`, `.on_trade` and `.on_quote`
+    abstract methods to define the core trading logic.
     A strategy that does not act on one of them implements it with `pass`.
 
+    The handlers are called for every market data event, so indicators can be updated
+    on historical data too.
+    Orders are muted (neither tracked nor sent) while the event is historical or the
+    account state of any of the strategy's instruments has not arrived yet.
+
     Danger:
-        Strategies filter events by instrument, which allows multiple strategies on the
-        same event bus.
+        The event bus routes events by instrument, which allows multiple strategies on
+        the same event bus.
         However, two strategies must not trade the same instrument: each would receive
         the other's order lifecycle events and fills and fail with a `KeyError` on
         orders it never submitted, and both would track the account's combined position
@@ -90,27 +92,22 @@ class StrategyBase(SubscriberBase):
         self,
         event_bus: EventBus,
         instruments: set[InstrumentBase],
-        bar_interval: BarInterval,
     ) -> None:
         """
         Initialize the strategy with its event bus and the set of instruments it trades.
 
-        Sets up internal tracking structures for indicators, orders at each lifecycle
-        stage, and positions.
+        Sets up internal tracking structures for orders at each lifecycle stage, and
+        positions.
 
         Parameters:
             event_bus:
                 Event bus instance this component subscribes to and publishes through.
             instruments:
-                Set of instruments this strategy is allowed to trade; events for
-                    instruments outside this set are discarded by `_on_event`.
-            bar_interval:
-                Bar interval of the bar stream requested for each instrument at start.
+                Set of instruments this strategy is allowed to trade; only their events
+                    are delivered to the strategy.
         """
         # fmt: off
         self._instruments:      set[InstrumentBase] = instruments
-        self._bar_interval:     BarInterval = bar_interval
-        self._indicators:       dict[IndicatorName, IndicatorBase] = {}
         self._pending_orders:   dict[OrderId, OrderRequest] = {}
         self._active_orders:    dict[OrderId, OrderRequest] = {}
         self._pending_cancels:  dict[OrderId, CancellationRequest] = {}
@@ -118,26 +115,30 @@ class StrategyBase(SubscriberBase):
         self._positions:        dict[InstrumentBase, Fill | AccountStateReported] = {}
         # Instruments whose account state has not been reported yet
         self._awaiting_account_state: set[InstrumentBase] = set(instruments)
+        # Whether orders are muted while handling the current market data event
+        self._is_muted:         bool = False
         # fmt: on
         super().__init__(event_bus, instruments)
 
     def _post_init_hook(self) -> None:
         """
-        Start the strategy and request the account state and a bar stream for each of
-        its instruments.
+        Request the account state of each instrument, call `.on_start`, then start the
+        strategy's thread.
+
+        `.on_start` runs before any event message is processed.
         """
-        super()._post_init_hook()
         for instrument in self._instruments:
             self.emit(AccountStateRequest(instrument=instrument))
-            self.request_data_stream(instrument, NewBar, self._bar_interval)
+        self.on_start()
+        super()._post_init_hook()
 
     @contextmanager
-    def _instrument_context(
-        self, instrument: InstrumentBase
+    def _market_data_context(
+        self, event: NewBar | NewTrade | NewQuote
     ) -> Generator[None, None, None]:
         """
-        Context manager that temporarily binds `_current_instrument` to the given
-        instrument for the duration of the `with` block.
+        Context manager that temporarily binds `_current_instrument` to the event's
+        instrument and sets `_is_muted` for the duration of the `with` block.
 
         This allows query methods like `position()` and `active_orders()` to default to
         the instrument currently being processed instead of requiring an explicit
@@ -148,14 +149,16 @@ class StrategyBase(SubscriberBase):
         stale state.
 
         Parameters:
-            instrument:
-                The instrument to bind as the current instrument.
+            event:
+                The market data event being handled.
         """
-        self._current_instrument = instrument
+        self._current_instrument = event.instrument
+        self._is_muted = event.is_historical or len(self._awaiting_account_state) > 0
         try:
             yield
         finally:
             del self._current_instrument
+            self._is_muted = False
 
     def position(self, instrument: InstrumentBase | None = None) -> SignedPositionSize:
         """
@@ -167,7 +170,7 @@ class StrategyBase(SubscriberBase):
         Parameters:
             instrument:
                 Instrument to query; defaults to `_current_instrument` when called
-                    inside a `_instrument_context`.
+                    inside a `_market_data_context`.
 
         Returns:
             The net signed position size, or `0` if no position is held.
@@ -188,7 +191,7 @@ class StrategyBase(SubscriberBase):
         Parameters:
             instrument:
                 Instrument to query; defaults to `_current_instrument` when called
-                    inside a `_instrument_context`.
+                    inside a `_market_data_context`.
 
         Returns:
             The cost basis as an `EncodedPrice`, or `None` if no position is held.
@@ -206,7 +209,7 @@ class StrategyBase(SubscriberBase):
         Parameters:
             instrument:
                 Instrument to query; defaults to `_current_instrument` when called
-                    inside a `_instrument_context`.
+                    inside a `_market_data_context`.
 
         Returns:
             List of active `OrderRequest` events.
@@ -224,7 +227,7 @@ class StrategyBase(SubscriberBase):
         Parameters:
             instrument:
                 Instrument to query; defaults to `_current_instrument` when called
-                    inside a `_instrument_context`.
+                    inside a `_market_data_context`.
 
         Returns:
             List of pending `OrderRequest` events.
@@ -242,7 +245,7 @@ class StrategyBase(SubscriberBase):
         Parameters:
             instrument:
                 Instrument to query; defaults to `_current_instrument` when called
-                    inside a `_instrument_context`
+                    inside a `_market_data_context`
 
         Returns:
             List of pending `CancellationRequest` events.
@@ -263,6 +266,7 @@ class StrategyBase(SubscriberBase):
 
         Constructs an `OrderRequest` event, records it in `_pending_orders`, and emits
         it on the event bus.
+        While orders are muted, nothing is recorded or emitted.
         The order moves from `_pending_orders` to `_active_orders` once the broker
         confirms it via a `OrderSubmitted` message received by the strategy component.
 
@@ -283,9 +287,16 @@ class StrategyBase(SubscriberBase):
         Returns:
             The generated order ID, which can be used to track and cancel the order.
         """
+        instrument = instrument or self._current_instrument
+        order_id = OrderId(uuid4())
+
+        # Muted while the strategy may not trade: nothing is tracked or sent
+        if self._is_muted:
+            return order_id
+
         event = OrderRequest(
-            instrument=instrument or self._current_instrument,
-            order_id=(order_id := OrderId(uuid4())),
+            instrument=instrument,
+            order_id=order_id,
             trade_side=trade_side,
             qty=qty,
             limit_price=limit_price,
@@ -302,6 +313,7 @@ class StrategyBase(SubscriberBase):
 
         Constructs a `CancellationRequest` event, records it in `_pending_cancels`, and
         emits it on the event bus.
+        While orders are muted, nothing is recorded or emitted.
 
         The instrument is looked up from `_active_orders` because only broker-confirmed
         orders can be cancelled.
@@ -313,6 +325,10 @@ class StrategyBase(SubscriberBase):
         Raises:
             KeyError: If `order_id` is not in `_active_orders`.
         """
+        # Muted like orders, see `submit_order`
+        if self._is_muted:
+            return
+
         event = CancellationRequest(
             instrument=self._active_orders[order_id].instrument,
             order_id=order_id,
@@ -374,6 +390,16 @@ class StrategyBase(SubscriberBase):
         )
 
     @abstractmethod
+    def on_start(self) -> None:
+        """
+        Set up the strategy (e.g., request its data streams) once it is subscribed.
+
+        Called once, before any event message is processed, so nothing is known yet
+        about positions, orders or market data.
+        """
+        ...
+
+    @abstractmethod
     def on_bar(self, event: NewBar) -> None:
         """
         Called when a new completed bar is received for an instrument this strategy
@@ -422,70 +448,14 @@ class StrategyBase(SubscriberBase):
         """
         ...
 
-    def register_indicator(self, indicator: IndicatorBase) -> IndicatorBase:
-        """
-        Register an indicator to be updated automatically on each new bar.
-
-        Called during `__init__` of the subclass.
-        Duplicate indicator names are rejected because the second registration would
-        shadow the first in the internal dictionary.
-
-        Parameters:
-            indicator:
-                The indicator instance to register.
-
-        Returns:
-            The same indicator instance, for convenient assignment in `__init__` via:
-                `self._sma = self.register_indicator(SMA(20))`.
-
-        Raises:
-            ValueError: If an indicator with the same `name` is already registered.
-        """
-        if indicator.name in self._indicators:
-            self.emit(
-                ShutdownDecided(
-                    reason=Reason(f"duplicate indicator {indicator.name!r}.")
-                )
-            )
-            raise ValueError(f"duplicate indicator {indicator.name!r}.")
-
-        self._indicators[indicator.name] = indicator
-        return indicator
-
-    def _update_indicators(self, event: NewBar) -> None:
-        """
-        Update all registered indicators with the new bar.
-
-        Called before the trading logic so that indicator values are current
-        when `on_bar` runs.
-
-        Parameters:
-            event:
-                The completed bar event to feed into each indicator.
-        """
-        for indicator in self._indicators.values():
-            indicator.update(event)
-
     def _on_event(self, event_message: EventMessageBase) -> None:
         """
         Route an incoming event message to the appropriate handler method.
-
-        Events that carry an `instrument` attribute are silently discarded if that
-        instrument is not in this strategy's instrument set.
-        This is necessary because two strategies on the same event bus must not trade
-        the same instrument: they would receive each other's fills and order lifecycle
-        events, causing conflicting state transitions.
 
         Parameters:
             event_message:
                 Event message to process.
         """
-
-        if (
-            instrument := getattr(event_message, "instrument", None)
-        ) is not None and instrument not in self._instruments:
-            return
-
         match event_message:
             case NewBar():
                 self._on_new_bar(event_message)
@@ -514,56 +484,38 @@ class StrategyBase(SubscriberBase):
 
     def _on_new_bar(self, event: NewBar) -> None:
         """
-        Handle a `NewBar` event by entering the bar context, updating the associated
-        indicators and running the strategy logic implemented via `.on_bar`.
-
-        Historical bars update indicators but do not trigger trading logic, which
-        allows indicators to warm up without generating trades.
-        The same holds for bars that arrive before the account state of their
-        instrument, so that the strategy never trades on a position it does not know.
+        Handle a `NewBar` event by entering the market data context and running the
+        strategy logic implemented via `.on_bar`.
 
         Parameters:
             event:
                 The completed bar event.
         """
-        with self._instrument_context(event.instrument):
-            self._update_indicators(event)
-            if event.is_historical or event.instrument in self._awaiting_account_state:
-                return
+        with self._market_data_context(event):
             self.on_bar(event)
 
     def _on_new_trade(self, event: NewTrade) -> None:
         """
-        Handle a `NewTrade` event by entering the instrument context and running the
+        Handle a `NewTrade` event by entering the market data context and running the
         strategy logic implemented via `.on_trade`.
-
-        Historical trades and trades that arrive before the account state of their
-        instrument do not trigger trading logic, as for bars.
 
         Parameters:
             event:
                 The trade event.
         """
-        with self._instrument_context(event.instrument):
-            if event.is_historical or event.instrument in self._awaiting_account_state:
-                return
+        with self._market_data_context(event):
             self.on_trade(event)
 
     def _on_new_quote(self, event: NewQuote) -> None:
         """
-        Handle a `NewQuote` event by entering the instrument context and running the
+        Handle a `NewQuote` event by entering the market data context and running the
         strategy logic implemented via `.on_quote`.
-
-        Historical quotes and quotes that arrive before the account state of their
-        instrument do not trigger trading logic, as for bars.
 
         Parameters:
             event:
                 The quote event.
         """
-        with self._instrument_context(event.instrument):
-            if event.is_historical or event.instrument in self._awaiting_account_state:
-                return
+        with self._market_data_context(event):
             self.on_quote(event)
 
     def _on_data_stream_rejected(self, event: DataStreamRejected) -> None:
