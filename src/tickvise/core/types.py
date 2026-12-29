@@ -109,6 +109,12 @@ Length of the aggregation period of a bar.
 """
 
 
+Latency = NewType("Latency", int)
+"""
+Time an event takes to travel a path, in nanoseconds.
+"""
+
+
 Quantity = NewType("Quantity", int)
 """
 Number of contracts or shares of an order request or fill confirmation.

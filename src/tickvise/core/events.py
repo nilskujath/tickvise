@@ -384,6 +384,10 @@ class Fill(EventMessageBase, InstrumentRelated, OrderRelated):
     """
     The broker's own ID of the fill, or `None` if it reports none.
     """
+    exchange_time:          EncodedTimestamp
+    """
+    Time of the execution as reported by the trading venue.
+    """
     trade_side:             TradeSide
     filled_qty:             Quantity
     remaining_qty:          Quantity

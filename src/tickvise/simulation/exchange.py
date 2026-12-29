@@ -1,7 +1,6 @@
 import bisect
 from collections.abc import Iterator
 from dataclasses import dataclass
-from typing import NewType
 from uuid import uuid4
 
 from ..core.encodings import (
@@ -35,6 +34,7 @@ from ..core.instruments import InstrumentBase
 from ..core.types import (
     BarInterval,
     FillId,
+    Latency,
     OrderId,
     Quantity,
     Reason,
@@ -42,11 +42,6 @@ from ..core.types import (
     Timestamp,
     TradeSide,
 )
-
-Latency = NewType("Latency", int)
-"""
-Time an event takes to travel a path, in nanoseconds.
-"""
 
 
 class SimulatedExchange:
@@ -757,6 +752,7 @@ class SimulatedExchange:
                 instrument=request.instrument,
                 order_id=request.order_id,
                 fill_id=FillId(uuid4()),
+                exchange_time=self._now,
                 trade_side=request.trade_side,
                 filled_qty=limit_order.remaining_qty,
                 remaining_qty=Quantity(0),
