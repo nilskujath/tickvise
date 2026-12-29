@@ -3,14 +3,21 @@ Base class for datafeed connector components.
 """
 
 from abc import abstractmethod
+from collections import Counter
 from typing import ClassVar
 
+from ..core.eventbus import EventBus
 from ..core.events import (
     EventMessageBase,
+    NewBar,
+    NewQuote,
+    NewTrade,
     DataStreamRequest,
     StopDataStreamRequest,
 )
+from ..core.instruments import InstrumentBase
 from ..core.subscriber import ConnectableSubscriberBase
+from ..core.types import BarInterval
 
 
 class DatafeedConnectorBase(ConnectableSubscriberBase):
@@ -23,6 +30,9 @@ class DatafeedConnectorBase(ConnectableSubscriberBase):
     market data events (`NewBar`, `NewTrade`, `NewQuote`) for every stream that has
     been requested and not stopped, or a `DataStreamRejected` event if the source
     refuses a stream.
+    Several components may request the same stream.
+    The source is asked for a stream on its first request and asked to stop it on the
+    stop request of its last requester.
 
     Subclasses must implement the following methods:
 
@@ -40,6 +50,24 @@ class DatafeedConnectorBase(ConnectableSubscriberBase):
     All datafeed connectors subscribe to the two data stream request events.
     """
 
+    def __init__(self, event_bus: EventBus, instruments: set[InstrumentBase]) -> None:
+        """
+        Initialize the connector with no data streams requested.
+
+        Parameters:
+            event_bus:
+                Event bus instance this component subscribes to and publishes through.
+            instruments:
+                Instruments whose data stream requests to receive.
+        """
+        # Number of components that requested each data stream and have not stopped it
+        self._requester_counts: Counter[
+            tuple[
+                InstrumentBase, type[NewTrade | NewQuote | NewBar], BarInterval | None
+            ]
+        ] = Counter()
+        super().__init__(event_bus, instruments)
+
     def _on_event(self, event_message: EventMessageBase) -> None:
         """
         Routes data stream requests to their handlers.
@@ -48,14 +76,33 @@ class DatafeedConnectorBase(ConnectableSubscriberBase):
         """
         match event_message:
             case DataStreamRequest():
-                self._on_data_stream_request(event_message)
+                data_stream = (
+                    event_message.instrument,
+                    event_message.data_type,
+                    event_message.bar_interval,
+                )
+                self._requester_counts[data_stream] += 1
+                if self._requester_counts[data_stream] == 1:
+                    self._on_data_stream_request(event_message)
             case StopDataStreamRequest():
-                self._on_stop_data_stream_request(event_message)
+                data_stream = (
+                    event_message.instrument,
+                    event_message.data_type,
+                    event_message.bar_interval,
+                )
+                match self._requester_counts[data_stream]:
+                    case 0:
+                        pass  # Nobody requested the stream, so there is nothing to stop
+                    case 1:
+                        del self._requester_counts[data_stream]
+                        self._on_stop_data_stream_request(event_message)
+                    case _:
+                        self._requester_counts[data_stream] -= 1
 
     @abstractmethod
     def _on_data_stream_request(self, event_message: DataStreamRequest) -> None:
         """
-        Handles an incoming data stream request.
+        Handles the first request of a data stream.
 
         Must request the stream from the market data source.
         The stream's market data events must then be emitted as they arrive, or a
@@ -72,7 +119,7 @@ class DatafeedConnectorBase(ConnectableSubscriberBase):
         self, event_message: StopDataStreamRequest
     ) -> None:
         """
-        Handles an incoming request to stop a data stream.
+        Handles the stop request of a data stream's last requester.
 
         Must ask the market data source to stop the stream.
         No market data events of the stream may be emitted once the source has stopped

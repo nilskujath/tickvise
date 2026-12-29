@@ -118,6 +118,10 @@ class StrategyBase(SubscriberBase):
         self._awaiting_account_state: set[InstrumentBase] = set(instruments)
         # Whether orders are muted while handling the current market data event
         self._is_muted:         bool = False
+        # Data streams requested and not stopped, keyed like the requests
+        self._data_streams:     set[
+            tuple[InstrumentBase, type[NewTrade | NewQuote | NewBar], BarInterval | None]
+        ] = set()
         # fmt: on
         super().__init__(event_bus, instruments)
 
@@ -366,6 +370,8 @@ class StrategyBase(SubscriberBase):
         """
         Request a stream of market data for an instrument.
 
+        Does nothing if the strategy has already requested the stream.
+
         Parameters:
             instrument:
                 Instrument to stream market data for.
@@ -377,6 +383,9 @@ class StrategyBase(SubscriberBase):
                 If set, the stream first delivers historical market data from this time
                 onward, then continues with live market data.
         """
+        if (instrument, data_type, bar_interval) in self._data_streams:
+            return
+        self._data_streams.add((instrument, data_type, bar_interval))
         self.emit(
             DataStreamRequest(
                 instrument=instrument,
@@ -395,6 +404,8 @@ class StrategyBase(SubscriberBase):
         """
         Request to stop a stream of market data for an instrument.
 
+        Does nothing if the strategy has not requested the stream.
+
         Parameters:
             instrument:
                 Instrument to stop streaming market data for.
@@ -403,6 +414,9 @@ class StrategyBase(SubscriberBase):
             bar_interval:
                 Interval of the bars; required for bars, `None` otherwise.
         """
+        if (instrument, data_type, bar_interval) not in self._data_streams:
+            return
+        self._data_streams.discard((instrument, data_type, bar_interval))
         self.emit(
             StopDataStreamRequest(
                 instrument=instrument, data_type=data_type, bar_interval=bar_interval
@@ -476,12 +490,25 @@ class StrategyBase(SubscriberBase):
             event_message:
                 Event message to process.
         """
+        # Market data of streams other strategies requested is ignored
         match event_message:
-            case NewBar():
+            case NewBar() if (
+                event_message.instrument,
+                NewBar,
+                event_message.bar_interval,
+            ) in self._data_streams:
                 self._on_new_bar(event_message)
-            case NewTrade():
+            case NewTrade() if (
+                event_message.instrument,
+                NewTrade,
+                None,
+            ) in self._data_streams:
                 self._on_new_trade(event_message)
-            case NewQuote():
+            case NewQuote() if (
+                event_message.instrument,
+                NewQuote,
+                None,
+            ) in self._data_streams:
                 self._on_new_quote(event_message)
             case DataStreamRejected():
                 self._on_data_stream_rejected(event_message)
